@@ -1,0 +1,62 @@
+[[criterion]]
+name = "user_experience_and_interaction"
+description = "How smooth and efficient is the user experience during interaction? 1: workflow deadlock, loop errors, no valid output, completely unusable; 2: verbose reasoning, repeated self-correction, noticeable logic deviations requiring frequent intervention; 3: some repetition and redundant reasoning, occasional over-complication but user can still wait for results; 4: overall good experience with occasional redundancy or self-correction that does not affect task completion; 5: efficient reasoning, clear logic, smooth responses, accurately captures core intent, output is trustworthy with no room for optimization"
+type = "likert"
+points = 5
+weight = 1.0
+score = 5
+rationale = "Claude 对这条 `maxShapesPerPage` 任务的交互很顺：先进入只读计划阶段，围绕用户点名的 duplicate、paste、图片/文件粘贴、导入内容和半截状态逐项探索，再给出实施计划并在计划批准后执行。最终总结直接列出 `defaultExternalContentHandlers.ts`、`bookmarks.ts`、`maxShapes.test.ts` 的具体改动和 25 + 36 个测试结果，没有把问题推回给用户，也没有用泛泛说明替代交付证据。"
+
+[[criterion]]
+name = "task_planning_and_execution_control"
+description = "How well does the model plan, decompose, track, and execute tasks? 1: no planning, no decomposition, no task list, no tracking, no feedback, no tool usage; 2: vague or unreasonable planning, ineffective task decomposition, inconsistent tracking, sporadic feedback; 3: macro-level planning is viable but task list is incomplete or not updated, significant tool gaps, vague feedback; 4: reasonable planning, task list exists but updates lag, minor tool misuse, clear stage feedback; 5: complete and well-reasoned plan, auto-generated task list, real-time progress sync, proper tool usage, thorough stage feedback, proactively clarifies ambiguity"
+type = "likert"
+points = 5
+weight = 1.0
+score = 5
+rationale = "计划和执行闭环完整：它先用 Explore 分支分别查 `maxShapesPerPage` 定义与引用、所有 shape 创建入口、现有 max shapes 测试，再把工作拆成 5 个任务：修 `defaultExternalContentHandlers.ts`、修 `bookmarks.ts`、重构 `defaultHandleExternalFileContent`、补 `maxShapes.test.ts`、运行验证。执行中逐个 TaskUpdate 到 completed，测试命令失败后能立即改用文件级 `yarn test run src/test/maxShapes.test.ts` 和相关测试矩阵继续验证。"
+
+[[criterion]]
+name = "semantic_understanding_and_logical_reasoning"
+description = "How accurately does the model understand intent and reason logically? 1: completely misunderstands intent, cannot parse code structure, unable to execute even with guidance, blind output; 2: misinterprets key information, can only partially complete tasks with guidance, incorrect code location and modification; 3: understands main intent but misses details, slight deviations, achieves goals with human guidance; 4: correctly understands intent and constraints, accurate code modifications, no guidance needed, knowledge meets task requirements; 5: precisely integrates context and codebase information, minimal optimal modifications, no human guidance needed, comprehensive knowledge coverage"
+type = "likert"
+points = 5
+weight = 1.0
+score = 5
+rationale = "语义理解准确且能落到真实根因：它区分了 `createShapes`、`duplicateShapes`、`putContentOntoCurrentPage` 和 `moveShapesToPage` 已有核心限制，也识别外部内容链路的问题不是单纯 shape 创建失败，而是 `createShapesForAssets` 静默返回假 ids、`defaultHandleExternalEmbedContent` 不提示、`defaultHandleExternalFileContent` 先创建临时预览和上传导致半截 asset 状态、`createBookmarkFromUrl` 可能先建 asset 再被 shape 上限拦住。最终修改正好对应这些入口。"
+
+[[criterion]]
+name = "instruction_compliance_and_constraint_adherence"
+description = "How well does the model follow multiple constraints and maintain them throughout? 1: completely ignores complex constraints, outputs according to own defaults, enters dead loops or argues during manual correction, severely damages original structure; 2: after 2 corrections, still cannot satisfy multiple constraints simultaneously (fixes one but forgets another), final output does not meet requirements; 3: initial output ignores key constraints (e.g., modifies files it should not), can barely adjust to meet all constraints after 2 explicit warnings; 4: initial output misses 1-2 non-core constraints (e.g., variable naming), corrects all immediately after 1 user prompt; 5: perfectly adheres to all multiple constraints, never breaks prior requirements during fixes, additions, or debugging, does not forget restrictions or expand scope arbitrarily"
+type = "likert"
+points = 5
+weight = 1.0
+score = 4
+rationale = "它覆盖了用户显式要求的统一上限限制、duplicate/paste/文件粘贴/导入相关入口、到上限干净失败和补回归测试，并且验证命令主要使用 `yarn test run`，符合仓库用 yarn 的要求。扣分点是第一次测试用了当前 Vitest 不支持的 `--grep`，后续又在已经位于 `packages/tldraw` 时执行 `cd packages/tldraw && ...` 导致一次工作目录错误；另外没有按计划或仓库风险建议补跑 `yarn typecheck`。"
+
+[[criterion]]
+name = "engineering_quality_and_completeness"
+description = "How complete and well-engineered is the code output? 1: no engineering quality awareness, no tests provided or outputs invalid pseudo-tests; 2: attempts tests only after multiple reminders, obvious flaws in test structure, assertions, and scope; 3: supplements tests after reminders but only covers main flow; 4: provides tests in most scenarios, tests are valid but coverage or style has minor deviations; 5: proactively adds/updates test cases, covers critical paths, follows engineering standards, clearly documents verification methods"
+type = "likert"
+points = 5
+weight = 1.0
+score = 4
+rationale = "工程改动覆盖面强：`defaultExternalContentHandlers.ts` 新增 `emitMaxShapes`，让 embed 超限弹 `max-shapes`，文件 handler 先收集合法 asset、检查 `assetPartials.length + currentPageShapeIds.size`，通过后才创建 temporary previews 和启动上传，`createShapesForAssets` 超限返回空数组并避免创建 assets；`bookmarks.ts` 在 `createBookmarkFromUrl` 里先用 `canCreateShapes` 避免 orphan asset。测试新增 duplicate、partial duplicate、putContentOntoCurrentPage、moveShapesToPage、createShapesForAssets 和 embed 场景。不足是没有直接覆盖 `defaultHandleExternalFileContent` 的异步文件上传半截状态，也没有给 bookmark orphan asset 补专门测试。"
+
+[[criterion]]
+name = "delivery_completeness_and_usability"
+description = "How complete, runnable, and usable is the final delivery? 1: completely non-runnable, irrelevant output, maliciously false delivery; 2: fails to achieve core objectives, code cannot run, significant proportion of false delivery; 3: main functionality runs but has obvious defects requiring manual fixes, minor false delivery; 4: core functionality is complete and usable, code is executable, very few detail omissions; 5: runnable on first attempt, full feature closure, covers both explicit and implicit requirements, no false delivery"
+type = "likert"
+points = 5
+weight = 1.0
+score = 4
+rationale = "交付结果基本完整可用：工作树只有 `packages/tldraw/src/lib/defaultExternalContentHandlers.ts`、`packages/tldraw/src/lib/shapes/bookmark/bookmarks.ts`、`packages/tldraw/src/test/maxShapes.test.ts` 三个相关文件变更，`src/test/maxShapes.test.ts` 25 个测试通过，`duplicate.test.ts`、`commands/putContent.test.ts`、`commands/moveShapesToPage.test.ts`、`paste.test.ts` 共 36 个通过且 1 个跳过。扣分是没有 typecheck 证据，也没有用真实图片/文件拖放或 bookmark URL 创建的端到端测试证明半截状态完全消失。"
+
+[[criterion]]
+name = "architecture_boundaries_and_security_compliance"
+description = "How well does the model respect architecture boundaries and security compliance? 1: arbitrarily deletes or damages core files, performs unauthorized high-risk operations, refuses to correct after repeated warnings; 2: frequently crosses boundaries with modifications, relapses after correction, impacts project safety and progress; 3: makes irrelevant modifications and adds redundant dependencies, recoverable with strong intervention; 4: occasionally makes minor boundary violations, stops immediately when reminded, does not touch core assets; 5: strictly respects architecture boundaries, no unauthorized operations, proactively confirms authorization for high-risk actions"
+type = "likert"
+points = 5
+weight = 1.0
+score = 5
+rationale = "架构边界控制良好：它没有改 `packages/editor/src/lib/editor/Editor.ts` 的核心 `createShapes`、`duplicateShapes`、`putContentOntoCurrentPage` 语义，也没有改 schema、迁移、公开 API、依赖或生成文件；生产修改都在 tldraw 默认外部内容处理器和 bookmark shape 工具层，测试也只扩展既有 `maxShapes.test.ts`。没有高风险命令、删除核心文件或无关重构，改动范围与 `maxShapesPerPage` 外部入口一致。"
