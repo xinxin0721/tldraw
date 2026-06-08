@@ -238,11 +238,19 @@ export function loadSessionStateSnapshotIntoStore(
 	const primary = opts?.forceOverwrite ? res : preserved
 	const secondary = opts?.forceOverwrite ? preserved : res
 
+	// Prefer the snapshot's currentPageId, but only if the page actually exists in the store.
+	// Fall back to the existing instance's currentPageId; the integrity checker will reset to
+	// the first page if neither is valid.
+	const desiredPageId = res.currentPageId ?? existingInstance?.currentPageId
+	const currentPageId =
+		desiredPageId && store.has(desiredPageId)
+			? desiredPageId
+			: (existingInstance?.currentPageId ?? desiredPageId)
+
 	const instanceState = store.schema.types.instance.create({
 		id: TLINSTANCE_ID,
 		...preserved,
-		// the integrity checker will ensure that the currentPageId is valid
-		currentPageId: res.currentPageId ?? existingInstance?.currentPageId,
+		currentPageId,
 		isDebugMode: primary?.isDebugMode ?? secondary?.isDebugMode,
 		isFocusMode: primary?.isFocusMode ?? secondary?.isFocusMode,
 		isToolLocked: primary?.isToolLocked ?? secondary?.isToolLocked,
@@ -257,6 +265,17 @@ export function loadSessionStateSnapshotIntoStore(
 			const instancePageState = InstancePageStateRecordType.createId(ps.pageId)
 			const previousCamera = store.get(cameraId)
 			const previousInstanceState = store.get(instancePageState)
+
+			// Filter out references to shapes that no longer exist in the store.
+			const rawSelectedShapeIds = ps.selectedShapeIds ?? previousInstanceState?.selectedShapeIds
+			const selectedShapeIds = rawSelectedShapeIds
+				? rawSelectedShapeIds.filter((id) => store.has(id))
+				: rawSelectedShapeIds
+
+			const rawFocusedGroupId = ps.focusedGroupId ?? previousInstanceState?.focusedGroupId
+			const focusedGroupId =
+				rawFocusedGroupId && !store.has(rawFocusedGroupId) ? null : rawFocusedGroupId
+
 			store.put([
 				CameraRecordType.create({
 					id: cameraId,
@@ -267,8 +286,8 @@ export function loadSessionStateSnapshotIntoStore(
 				InstancePageStateRecordType.create({
 					id: instancePageState,
 					pageId: ps.pageId,
-					selectedShapeIds: ps.selectedShapeIds ?? previousInstanceState?.selectedShapeIds,
-					focusedGroupId: ps.focusedGroupId ?? previousInstanceState?.focusedGroupId,
+					selectedShapeIds,
+					focusedGroupId,
 				}),
 			])
 		}
