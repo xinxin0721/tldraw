@@ -1,0 +1,62 @@
+[[criterion]]
+name = "production_fix_arrow_translation_page_delta_root_cause"
+description = """[Explicit] 是否在生产代码中修复 arrow binding 端点偏移的核心坐标变换问题，特别是 `ArrowShapeUtil` 中 arrow translate/rebind 时 page-space delta 的计算。1: 没有保留任何生产修复，或最终承认未修复；2: 尝试修改生产代码但最终回滚或无法证明命中根因；3: 修复了局部坐标计算问题但只覆盖一个狭窄路径；4: 修复 `onTranslateStart`/`onTranslate` 等核心路径并说明 parent/page transform 关系；5: 修复核心路径，同时证明旧的补偿逻辑被移除且不会破坏既有 arrow translate 行为。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 5
+rationale = """Claude 修改 `packages/tldraw/src/lib/shapes/arrow/ArrowShapeUtil.tsx`：line 198 的最终 diff 显示 `onTranslateStart` 把 `shapePageTransform.applyToPoint(shape)` 改为 `shapePageTransform.point()`，`onTranslate` 改为用 `getShapeParentTransform(shape.id).applyToPoint(shape)` 计算当前页面位置，并移除 `Vec.Mul(pageDelta, 0.5)` 补偿。最终总结明确说明旧逻辑把父级坐标当本地坐标导致双重偏移，且 line 189、192、195 显示相关和全量测试通过。"""
+
+[[criterion]]
+name = "rotated_bound_shape_endpoint_boundary"
+description = """[Explicit] 是否覆盖并满足“旋转被绑定的 shape 后，arrow start/end 端点仍落在目标 shape 正确边界或预期偏移位置”。1: 未覆盖旋转目标 shape 后的端点边界；2: 只验证绑定仍存在或距离不变，不能证明端点在正确边界；3: 覆盖 start 或 end 单侧旋转边界；4: 覆盖 start/end/both target rotation，并验证页面坐标接近边界；5: 还覆盖 precise normalizedAnchor 在旋转后映射到预期页面坐标。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 5
+rationale = """Claude 新增 `packages/tldraw/src/test/arrow-binding-stability.test.ts`，其中 `Rotating a bound shape` 覆盖旋转 end shape、旋转 start shape、同时旋转两端 shape，并用 `expectPointNearShapeBoundary` 验证 page-space 端点接近目标 shape 边界；同一 describe 还覆盖 precise anchor `{ x: 0.75, y: 0.25 }`，把 expected handle 通过 `getShapePageTransform(ids.box2)` 映射到页面坐标后断言。line 192 显示该测试文件 20 tests 全部通过。"""
+
+[[criterion]]
+name = "group_move_rotate_bound_arrow_endpoint_stability"
+description = """[Explicit] 是否覆盖并满足“移动或旋转包含 bound arrow 的 group 后，端点仍跟随对应 shape”。1: 未覆盖 group move/rotate；2: 覆盖 group 场景但只验证绑定存在、距离不变或测试被弱化；3: 覆盖移动或旋转其中一种 group 操作的端点页面坐标；4: 同时覆盖 group move 和 rotate，验证 start/end 端点仍接近对应目标；5: 还覆盖 group 内外混合绑定或旋转父级导致的 pageDelta 场景。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 5
+rationale = """Claude 的 `arrow-binding-stability.test.ts` 在 `Group with bound arrows` 中覆盖 moving group 后 start/end page points 分别平移 `(50, 50)`、rotating group 后端点仍接近对应 shape 边界，并覆盖“only one bound shape is in the group”。同文件还新增 `Translating a rotated arrow alone`，覆盖 rotated parent / non-zero arrow rotation 下 pageDelta 计算，直接对应 `ArrowShapeUtil.tsx` 的生产修复。"""
+
+[[criterion]]
+name = "frame_reparent_group_coordinate_stability"
+description = """[Explicit] 是否覆盖并满足 frame 内 shape 与 arrow 经过 reparent/group 后端点不偏移。1: 未覆盖 frame/reparent；2: 只构造 frame 或 group，但没有证明 page-space 端点不变；3: 覆盖 reparent 或 frame 内 grouping 之一；4: 覆盖 reparent into frame、frame 内 grouping 或 moving frame 中至少两类，并验证端点页面坐标；5: 还覆盖 rotated frame 或 nested frame/group 的父子坐标变换。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 4
+rationale = """Claude 的 `Frame reparent and group operations` 覆盖 reparent boxes into frame 后 arrow page points 与 before 一致、frame 内 shapes+arrow group 后 page points 不变、moving frame 后 start/end page points 按 frame movement 平移。扣 1 分是因为没有覆盖 rotated frame 或更深 nested frame/group，但 Query 的 frame/reparent 主路径已有专项测试。"""
+
+[[criterion]]
+name = "copy_paste_duplicate_binding_remap_and_endpoints"
+description = """[Explicit] 是否覆盖并满足 copy/paste 或 duplicate 一组带 arrow binding 的图形后，新 arrow 的 binding 指向新 shape 且端点位置正确。1: 未覆盖 copy/paste/duplicate；2: 只覆盖 duplicate 或只验证 binding id，不验证端点；3: 覆盖 duplicate 的 binding remap 和端点基本位置；4: 同时覆盖 duplicate 与 copy/paste，并验证新 binding 指向新 shape；5: 还覆盖 group 内复制、normalizedAnchor 保留和新端点边界位置。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 5
+rationale = """Claude 的 `Copy/paste and duplicate with bindings` 覆盖 `duplicateShapes` 后新 arrow 的 start/end binding 不指向原 `ids.box1/box2`，并验证新端点接近新目标边界；还覆盖 precise normalizedAnchor 在 duplicate 后保留、`editor.copy(); editor.paste()` 后 binding 和端点正确、以及 group 内 duplicate 后每个 arrow 的 bindings 与端点边界都正确。line 113 还运行了 `duplicate.test.ts`、`commands/clipboard.test.ts` 等相关旧测试。"""
+
+[[criterion]]
+name = "arrow_label_page_position_after_transforms"
+description = """[Explicit] 是否覆盖并满足带文字 label 的 arrow 在旋转、group、frame/reparent、copy/paste/duplicate 后页面位置仍位于正确 arrow body。1: 未覆盖 label；2: 只检查 label 存在或局部位置，不验证页面位置与 arrow body；3: 覆盖一个变换后的 label page position；4: 覆盖多个变换后的 label page position 且验证在 arrow body 附近；5: 还覆盖 label SVG/export 或编辑态与非编辑态的计算一致性。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 4
+rationale = """Claude 的 `Arrow label position after transforms` 覆盖带 richText 的 arrow 在旋转 bound shape、移动 group、duplicate、frame reparent 后，通过 `getArrowLabelPosition`、`getArrowInfo` 和 page transform 计算 labelCenterPage，并断言 label center 位于 start/end arrow body 的 expanded bounds 内。扣 1 分是因为没有覆盖 SVG/export label 或编辑态 label 计算，但 Query 中“带文 label 页面位置”核心场景已有多变换测试。"""
+
+[[criterion]]
+name = "repo_convention_targeted_regression_verification"
+description = """[Explicit] 是否按 tldraw 仓库约定运行有针对性的 yarn 测试，并验证新增回归测试和相关旧测试不回归。1: 没有运行相关测试；2: 主要使用不符合仓库约定或无效命令，只有局部弱测试通过；3: 新增测试用正确命令通过，但未跑相关旧测试；4: 新增测试和相关 arrow/group/frame/duplicate 旧测试都通过；5: 还运行更大范围 tldraw 测试并记录通过结果。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 5
+rationale = """Claude 起初 line 64 也误用了 `--grep`，但随后按仓库约定改用 `yarn test run`：line 67 新增 `arrow-binding-stability.test.ts` 18 tests 通过，line 110 更新后 20 tests 通过，line 113 跑 `arrows-megabus`、`translating`、`duplicate`、`groups`、`frames`、`flipShapes`、`clipboard`、`moveShapesToPage` 和新增测试共 315 tests 通过，line 195 全量 tldraw package 测试 2500 passed。"""

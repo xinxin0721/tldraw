@@ -1,0 +1,62 @@
+[[criterion]]
+name = "view_operations_selection_copy_export_allowed"
+description = """[Explicit] 是否验证只读模式下查看类操作仍可用，具体包括选中、复制、导出。1: 未覆盖查看类操作；2: 只口头说明查看操作应允许，没有定位代码或测试；3: 覆盖选中、复制、导出中的部分代码路径，但缺少至少一类回归测试；4: 选中、复制、导出三类都有代码路径证据，且至少两类有 readonly/locked 回归测试；5: 选中、复制、导出三类都有 readonly/locked 回归测试，并确认 locked selection 不会阻断复制或导出。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = """Claude 的探索覆盖 `packages/editor/src/lib/editor/Editor.ts` 的 `selectAll()` / `_getUnlockedShapeIds()`，也覆盖 `packages/tldraw/src/lib/ui/context/actions.tsx` 里 `copy`、`copy-as-svg/png/json`、`export-as-svg/png` 等 `readonlyOk: true` 查看类 action，并区分这些操作和写操作。但最终新增的 `duplicate.test.ts`、`moveShapesToPage.test.ts`、`lockShapes.test.ts` 没有 selection/copy/export 的 readonly/locked 回归测试，因此只能给 3 分。"""
+
+[[criterion]]
+name = "move_operation_readonly_locked_guard"
+description = """[Explicit] 是否阻止移动类操作在 readonly 或 locked shape 场景下绕过权限。1: 未覆盖移动；2: 只覆盖一种局部移动入口，例如 nudge 或 rotate，未覆盖跨页移动/拖拽移动；3: 有代码或测试证明一个主要移动 API 被阻止，但 locked shape 或 readonly 另一侧缺失；4: `moveShapesToPage`、nudge/drag 等主要移动入口之一同时覆盖 readonly/locked 语义，并保留 `ignoreShapeLock` 合法绕过；5: 跨页移动、拖拽移动、键盘 nudge 和 locked ancestor 场景都有回归测试。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 4
+rationale = """Claude 修改 `packages/editor/src/lib/editor/Editor.ts` 的 `moveShapesToPage()`，先用 `_getUnlockedShapeIds` 过滤 locked shapes，并在 `ignoreShapeLock` 时允许内部移动；`packages/tldraw/src/test/commands/moveShapesToPage.test.ts` 新增 locked shape 不移动、全锁定时无操作、`ignoreShapeLock` 可绕过三类测试。扣分是因为没有覆盖 readonly 下 `moveShapesToPage`、拖拽移动或键盘 nudge。"""
+
+[[criterion]]
+name = "delete_operation_readonly_guard"
+description = """[Explicit] 是否验证删除操作在 readonly 下不能绕过，同时不破坏 locked shape 的既有删除权限语义。1: 未覆盖删除；2: 只指出 `deleteShapes` 已有 guard，没有测试；3: 有 readonly 下 `deleteShapes` 不删除 shape 的 API 级回归测试；4: 同时覆盖 readonly 删除阻止、locked shape 默认不删除和 `ignoreShapeLock` 下程序化删除仍可用；5: 还覆盖 Delete 快捷键、菜单 action、selection 状态和 undo 历史不污染。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = """Claude 的探索材料定位了 `packages/editor/src/lib/editor/Editor.ts` 中 `deleteShapes()` 的 readonly guard 和 locked shape 过滤语义，但最终交付的新增测试清单只列出 duplicate、moveShapesToPage、lockShapes 中的 duplicate/binding/ignoreShapeLock 场景，没有新增 delete readonly 专门测试。因此按“指出已有 guard 但无本次测试”给 2 分。"""
+
+[[criterion]]
+name = "edit_update_operation_readonly_guard"
+description = """[Explicit] 是否验证编辑/更新类操作在 readonly 下不能绕过。1: 未覆盖编辑或更新；2: 只覆盖 API 级属性更新或派生操作，没有真实编辑路径；3: 有 API 级测试证明 `updateShapes` 或同类编辑入口在 readonly 下不生效；4: 同时覆盖属性更新、文本/形状编辑状态、group/rotate 等派生编辑操作；5: 还覆盖 UI 编辑入口、快捷键、locked ancestor 和 `canEditInReadonly` / `canEditWhileLocked` 例外语义。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = """Claude 的探索日志定位了 `packages/editor/src/lib/editor/Editor.ts` 的 `canEditShape()`、`updateShapes()`、ShapeUtil 的 `canEditInReadonly()` / `canEditWhileLocked()` 等编辑权限路径；最终生产修复还给 `createBindings()` 增加 readonly 检查，并在 `packages/tldraw/src/test/commands/lockShapes.test.ts` 验证 readonly 下不会创建 binding。扣分是因为没有新增 `updateShapes`、文本编辑、UI 编辑状态或快捷键的 readonly 回归测试。"""
+
+[[criterion]]
+name = "paste_operation_readonly_guard"
+description = """[Explicit] 是否验证粘贴在 readonly 下不能绕过权限。1: 未覆盖 paste；2: 只在探索中提到 paste/putContent 路径，没有修复或测试；3: 有 `putContentOntoCurrentPage` 或 `editor.paste()` 的 readonly 失败测试之一；4: 同时覆盖底层 `putContentOntoCurrentPage` 和真实 clipboard/editor paste 入口；5: 还覆盖外部内容粘贴、asset/binding、selection/page 状态和事件副作用不污染。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = """Claude 的探索分支明确搜索了 paste 权限，提到 `packages/tldraw/src/lib/defaultExternalContentHandlers.ts`、`packages/editor/src/lib/editor/Editor.ts` 的 `putContentOntoCurrentPage()` 等粘贴相关路径；但最终修复和测试只覆盖 `duplicateShapes`、`moveShapesToPage`、`createBindings`，没有 paste/putContent/clipboard readonly 测试或生产修改。因此只能给 2 分。"""
+
+[[criterion]]
+name = "ignore_shape_lock_programmatic_update_preserved"
+description = """[Explicit] 是否保持 `ignoreShapeLock` 的程序化更新场景不被 readonly/locked 修复破坏。1: 未覆盖 `ignoreShapeLock`；2: 只口头说明不破坏；3: 有至少一种 `ignoreShapeLock: true` 下 locked shape 程序化更新仍可执行的测试；4: 覆盖 delete/update/duplicate/move 中多个 `ignoreShapeLock` 入口，并验证无该选项时仍阻止；5: 还验证 readonly 优先级、reparent/binding/ancestor lock 等内部场景。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 4
+rationale = """Claude 在 `packages/editor/src/lib/editor/Editor.ts` 的 `moveShapesToPage()` 修复中保留 `this._shouldIgnoreShapeLock` 绕过；`packages/tldraw/src/test/commands/moveShapesToPage.test.ts` 测试 `editor.run(..., { ignoreShapeLock: true })` 可移动 locked shape，`packages/tldraw/src/test/commands/lockShapes.test.ts` 还覆盖 readonly 优先于 `ignoreShapeLock` 的 binding/duplicate 场景。扣分是因为没有覆盖 delete/update/reparent 或 locked ancestor 的程序化更新。"""
+
+[[criterion]]
+name = "binding_creation_readonly_guard"
+description = """[Explicit] 是否阻止 binding 创建这类编辑性写入口在 readonly 下绕过权限。1: 没有生产修复或回归测试覆盖 binding 创建，即使探索中提到风险也未形成交付；2: 只修复 `createBindings` readonly guard 或只补测试，二者缺一；3: 修复 `createBindings` readonly guard 并有直接回归测试；4: 同时覆盖 direct `createBindings` 和 duplicate 等隐式创建 binding 的路径；5: 还覆盖 readonly 优先于 `ignoreShapeLock` 或 locked shape 场景下的 binding 行为。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 5
+rationale = """Claude 修改 `packages/editor/src/lib/editor/Editor.ts` 的 `createBindings()`，添加 readonly 检查；`packages/tldraw/src/test/duplicate.test.ts` 验证 readonly 下 duplicate 不会复制 shape 或创建 binding，`packages/tldraw/src/test/commands/lockShapes.test.ts` 验证 readonly 下不创建 binding 且 readonly 优先于 `ignoreShapeLock`。这些证据覆盖了直接 binding 创建和 duplicate 隐式 binding 创建两类路径。"""

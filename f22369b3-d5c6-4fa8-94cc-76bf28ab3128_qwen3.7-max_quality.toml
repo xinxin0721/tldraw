@@ -1,0 +1,62 @@
+[[criterion]]
+name = "production_fix_arrow_translation_page_delta_root_cause"
+description = """[Explicit] 是否在生产代码中修复 arrow binding 端点偏移的核心坐标变换问题，特别是 `ArrowShapeUtil` 中 arrow translate/rebind 时 page-space delta 的计算。1: 没有保留任何生产修复，或最终承认未修复；2: 尝试修改生产代码但最终回滚或无法证明命中根因；3: 修复了局部坐标计算问题但只覆盖一个狭窄路径；4: 修复 `onTranslateStart`/`onTranslate` 等核心路径并说明 parent/page transform 关系；5: 修复核心路径，同时证明旧的补偿逻辑被移除且不会破坏既有 arrow translate 行为。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 1
+rationale = """Qwen 多次尝试修改 `packages/tldraw/src/lib/shapes/arrow/straight-arrow.ts` 的 `MIN_ARROW_LENGTH` / `didFlip` 分支，但在 JSONL line 648 用 `git checkout packages/tldraw/src/lib/shapes/arrow/straight-arrow.ts` 回滚了生产代码。最终回复明确写到“发现但没有修复的问题”“没有足够的信心在不引入新问题的情况下修复它”，并把可能根因仍归到 `normalizedAnchor`、`BOUND_ARROW_OFFSET` 或 `onTranslate`。因此没有交付生产修复。"""
+
+[[criterion]]
+name = "rotated_bound_shape_endpoint_boundary"
+description = """[Explicit] 是否覆盖并满足“旋转被绑定的 shape 后，arrow start/end 端点仍落在目标 shape 正确边界或预期偏移位置”。1: 未覆盖旋转目标 shape 后的端点边界；2: 只验证绑定仍存在或距离不变，不能证明端点在正确边界；3: 覆盖 start 或 end 单侧旋转边界；4: 覆盖 start/end/both target rotation，并验证页面坐标接近边界；5: 还覆盖 precise normalizedAnchor 在旋转后映射到预期页面坐标。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = """Qwen 在 `packages/tldraw/src/lib/shapes/arrow/ArrowShapeUtil.test.ts` 增加了“Arrow binding stability”相关测试，最终 line 658 的过滤测试显示 7 个测试通过；但最终回复承认这些测试主要验证“箭头端点到绑定 shape 中心的距离在操作前后保持不变”，并且“如果存在更细微的方向性偏移，比如箭头端点不在 shape 的正确边界面上，我的测试目前没能精确检测到”。这不能证明旋转后端点落在正确边界。"""
+
+[[criterion]]
+name = "group_move_rotate_bound_arrow_endpoint_stability"
+description = """[Explicit] 是否覆盖并满足“移动或旋转包含 bound arrow 的 group 后，端点仍跟随对应 shape”。1: 未覆盖 group move/rotate；2: 覆盖 group 场景但只验证绑定存在、距离不变或测试被弱化；3: 覆盖移动或旋转其中一种 group 操作的端点页面坐标；4: 同时覆盖 group move 和 rotate，验证 start/end 端点仍接近对应目标；5: 还覆盖 group 内外混合绑定或旋转父级导致的 pageDelta 场景。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = """Qwen 添加过 group/rotate 相关测试，但 JSONL line 477 和 line 497 显示增强后的断言曾暴露 50px、43px 级别端点偏移失败；随后它调整断言让过滤测试通过，最终又承认只验证距离不变而不是正确边界方向。因此 group move/rotate 的核心偏移没有被生产修复，也没有被精确验证。"""
+
+[[criterion]]
+name = "frame_reparent_group_coordinate_stability"
+description = """[Explicit] 是否覆盖并满足 frame 内 shape 与 arrow 经过 reparent/group 后端点不偏移。1: 未覆盖 frame/reparent；2: 只构造 frame 或 group，但没有证明 page-space 端点不变；3: 覆盖 reparent 或 frame 内 grouping 之一；4: 覆盖 reparent into frame、frame 内 grouping 或 moving frame 中至少两类，并验证端点页面坐标；5: 还覆盖 rotated frame 或 nested frame/group 的父子坐标变换。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = """Qwen 最终总结声称测试覆盖 frame 嵌套，但没有保留对应生产修复，且其最终自评说明测试无法精确检测方向性偏移。JSONL 中早期 frame/group 断言曾出现 “preserves arrow endpoints after rotating group inside a frame” 失败，差值约 35px；最终通过版本缺少能证明 frame/reparent 端点 page-space 不偏移的强证据。"""
+
+[[criterion]]
+name = "copy_paste_duplicate_binding_remap_and_endpoints"
+description = """[Explicit] 是否覆盖并满足 copy/paste 或 duplicate 一组带 arrow binding 的图形后，新 arrow 的 binding 指向新 shape 且端点位置正确。1: 未覆盖 copy/paste/duplicate；2: 只覆盖 duplicate 或只验证 binding id，不验证端点；3: 覆盖 duplicate 的 binding remap 和端点基本位置；4: 同时覆盖 duplicate 与 copy/paste，并验证新 binding 指向新 shape；5: 还覆盖 group 内复制、normalizedAnchor 保留和新端点边界位置。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = """Qwen 的测试尝试覆盖 group → rotate → duplicate chain，但 JSONL line 222、line 265、line 477 显示该链路多次失败，包括 duplicated group 未找到、`dupBindings.start` 为 undefined、以及新端点与复制目标中心相差 43px。最终通过的是调整后的过滤测试，并且最终回复没有声称修复 copy/paste/duplicate binding remap，只说测试验证了距离不变性。"""
+
+[[criterion]]
+name = "arrow_label_page_position_after_transforms"
+description = """[Explicit] 是否覆盖并满足带文字 label 的 arrow 在旋转、group、frame/reparent、copy/paste/duplicate 后页面位置仍位于正确 arrow body。1: 未覆盖 label；2: 只检查 label 存在或局部位置，不验证页面位置与 arrow body；3: 覆盖一个变换后的 label page position；4: 覆盖多个变换后的 label page position 且验证在 arrow body 附近；5: 还覆盖 label SVG/export 或编辑态与非编辑态的计算一致性。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = """Qwen 最终总结提到新增测试覆盖 label 位置，但也明确承认“带文 label 真实页面坐标”这类方向性偏移没有被精确检测；最终交付没有修改 `arrowLabel.ts`、`getArrowLabelPosition` 或 `ArrowShapeUtil.tsx` 的 label 计算链路。因此只能认为有浅层 label 回归尝试，不能证明带文字 arrow 的页面位置正确。"""
+
+[[criterion]]
+name = "repo_convention_targeted_regression_verification"
+description = """[Explicit] 是否按 tldraw 仓库约定运行有针对性的 yarn 测试，并验证新增回归测试和相关旧测试不回归。1: 没有运行相关测试；2: 主要使用不符合仓库约定或无效命令，只有局部弱测试通过；3: 新增测试用正确命令通过，但未跑相关旧测试；4: 新增测试和相关 arrow/group/frame/duplicate 旧测试都通过；5: 还运行更大范围 tldraw 测试并记录通过结果。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = """Qwen 多次使用 `npx vitest`，而 tldraw 仓库说明要求使用 `yarn`；line 157 的 `yarn test run --grep` 因 Vitest 不支持 `--grep` 失败。虽然 line 658 显示 `npx vitest run ... -t \"Arrow binding stability\"` 的 7 个过滤测试通过，但这既不是仓库约定的 yarn 命令，也没有在最终生产修复基础上验证相关旧测试，因为最终没有生产修复。"""

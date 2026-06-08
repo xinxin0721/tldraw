@@ -596,7 +596,7 @@ export class ArrowShapeUtil extends ShapeUtil<TLArrowShape> {
 		// When we start translating shapes, record where their bindings were in page space so we
 		// can maintain them as we translate the arrow
 		shapeAtTranslationStart.set(shape, {
-			pagePosition: shapePageTransform.applyToPoint(shape),
+			pagePosition: shapePageTransform.point(),
 			terminalBindings: mapObjectMapValues(terminalsInArrowSpace, (terminalName, point) => {
 				const binding = bindings[terminalName]
 				if (!binding) return null
@@ -644,16 +644,14 @@ export class ArrowShapeUtil extends ShapeUtil<TLArrowShape> {
 		const atTranslationStart = shapeAtTranslationStart.get(initialShape)
 		if (!atTranslationStart) return
 
-		const shapePageTransform = this.editor.getShapePageTransform(shape.id)!
-		const pageDelta = Vec.Sub(
-			shapePageTransform.applyToPoint(shape),
-			atTranslationStart.pagePosition
-		)
+		const parentTransform = this.editor.getShapeParentTransform(shape.id)
+		const currentPagePosition = parentTransform.applyToPoint(shape)
+		const pageDelta = Vec.Sub(currentPagePosition, atTranslationStart.pagePosition)
 
 		for (const terminalBinding of Object.values(atTranslationStart.terminalBindings)) {
 			if (!terminalBinding) continue
 
-			const newPagePoint = Vec.Add(terminalBinding.pagePosition, Vec.Mul(pageDelta, 0.5))
+			const newPagePoint = Vec.Add(terminalBinding.pagePosition, pageDelta)
 			const newTarget = this.editor.getShapeAtPoint(newPagePoint, {
 				hitInside: true,
 				hitFrameInside: true,
