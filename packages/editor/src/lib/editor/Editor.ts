@@ -2168,10 +2168,12 @@ export class Editor extends EventEmitter<TLEventMap> {
 			parentToSelectWithinId = this.getCurrentPageId()
 		}
 
-		// Select all the unlocked shapes within the parent
+		// Select all the shapes within the parent
 		const ids = this.getSortedChildIdsForParent(parentToSelectWithinId)
 		if (ids.length <= 0) return this
-		this.setSelectedShapes(this._getUnlockedShapeIds(ids))
+		// In readonly mode, selection is a view operation — include locked shapes.
+		// Write operations (delete, duplicate, group, etc.) each filter locked shapes independently.
+		this.setSelectedShapes(this.getIsReadonly() ? ids : this._getUnlockedShapeIds(ids))
 		return this
 	}
 
@@ -6853,6 +6855,7 @@ export class Editor extends EventEmitter<TLEventMap> {
 		delta: number,
 		opts?: { center?: VecLike }
 	): this {
+		if (this.getIsReadonly()) return this
 		const ids =
 			typeof shapes[0] === 'string'
 				? (shapes as TLShapeId[])
@@ -6915,6 +6918,7 @@ export class Editor extends EventEmitter<TLEventMap> {
 	 * @param offset - The offset to apply to the shapes.
 	 */
 	nudgeShapes(shapes: TLShapeId[] | TLShape[], offset: VecLike): this {
+		if (this.getIsReadonly()) return this
 		const ids =
 			typeof shapes[0] === 'string'
 				? (shapes as TLShapeId[])
@@ -6952,6 +6956,7 @@ export class Editor extends EventEmitter<TLEventMap> {
 	 * @public
 	 */
 	duplicateShapes(shapes: TLShapeId[] | TLShape[], offset?: VecLike): this {
+		if (this.getIsReadonly()) return this
 		this.run(() => {
 			const _ids =
 				typeof shapes[0] === 'string'
