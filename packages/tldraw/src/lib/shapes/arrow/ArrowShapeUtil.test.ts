@@ -1,4 +1,13 @@
-import { HALF_PI, TLArrowShape, TLShapeId, createShapeId, toRichText } from '@tldraw/editor'
+import {
+	HALF_PI,
+	Mat,
+	PI,
+	TLArrowShape,
+	TLShapeId,
+	Vec,
+	createShapeId,
+	toRichText,
+} from '@tldraw/editor'
 import { vi } from 'vitest'
 import { TestEditor } from '../../../test/TestEditor'
 import { getArrowInfo } from './getArrowInfo'
@@ -986,5 +995,268 @@ describe('Zero-length arrows', () => {
 		])
 		const shapesAtPoint = editor.getShapesAtPoint({ x: 50, y: 50 }, { hitInside: true })
 		expect(shapesAtPoint.some((s) => s.id === geoId)).toBe(true)
+	})
+})
+
+/**
+ * Helper: get arrow start and end points in page space
+ */
+function getArrowPageEndpoints(editor: TestEditor, arrowId: TLShapeId) {
+	const info = getArrowInfo(editor, arrowId)!
+	const arrowPageTransform = editor.getShapePageTransform(arrowId)!
+	return {
+		start: arrowPageTransform.applyToPoint(info.start.point),
+		end: arrowPageTransform.applyToPoint(info.end.point),
+	}
+}
+
+describe('Arrow binding stability after group/rotate/paste', () => {
+	const boxA = createShapeId('boxA')
+	const boxB = createShapeId('boxB')
+	const arrowId = createShapeId('arrowId')
+
+	beforeEach(() => {
+		editor = new TestEditor()
+		editor.selectAll().deleteShapes(editor.getSelectedShapeIds())
+		editor.createShapes([
+			{ id: boxA, type: 'geo', x: 100, y: 100, props: { w: 100, h: 100 } },
+			{ id: boxB, type: 'geo', x: 400, y: 100, props: { w: 100, h: 100 } },
+			{
+				id: arrowId,
+				type: 'arrow',
+				x: 200,
+				y: 150,
+				props: { start: { x: 0, y: 0 }, end: { x: 200, y: 0 } },
+			},
+		])
+		createOrUpdateArrowBinding(editor, arrowId, boxA, {
+			terminal: 'start',
+			isExact: false,
+			isPrecise: false,
+			normalizedAnchor: { x: 0.5, y: 0.5 },
+			snap: 'none',
+		})
+		createOrUpdateArrowBinding(editor, arrowId, boxB, {
+			terminal: 'end',
+			isExact: false,
+			isPrecise: false,
+			normalizedAnchor: { x: 0.5, y: 0.5 },
+			snap: 'none',
+		})
+	})
+
+	it('preserves arrow endpoints after grouping shapes with arrow', () => {
+		const beforeEndpoints = getArrowPageEndpoints(editor, arrowId)
+
+		// Group all three shapes (boxA, boxB, arrow)
+		editor.select(boxA, boxB, arrowId)
+		editor.groupShapes(editor.getSelectedShapeIds())
+
+		const afterEndpoints = getArrowPageEndpoints(editor, arrowId)
+
+		// Endpoints should be the same in page space
+		expect(afterEndpoints.start.x).toBeCloseTo(beforeEndpoints.start.x, 1)
+		expect(afterEndpoints.start.y).toBeCloseTo(beforeEndpoints.start.y, 1)
+		expect(afterEndpoints.end.x).toBeCloseTo(beforeEndpoints.end.x, 1)
+		expect(afterEndpoints.end.y).toBeCloseTo(beforeEndpoints.end.y, 1)
+	})
+
+	it('preserves arrow bindings after grouping shapes with arrow', () => {
+		editor.select(boxA, boxB, arrowId)
+		editor.groupShapes(editor.getSelectedShapeIds())
+
+		const bindings = getArrowBindings(editor, editor.getShape(arrowId) as TLArrowShape)
+		expect(bindings.start).toBeDefined()
+		expect(bindings.start!.toId).toBe(boxA)
+		expect(bindings.end).toBeDefined()
+		expect(bindings.end!.toId).toBe(boxB)
+	})
+
+	it('arrow endpoints follow bound shapes after rotating a group', () => {
+		// Record distance from arrow endpoints to bound shape centers BEFORE rotation
+		const beforeEndpoints = getArrowPageEndpoints(editor, arrowId)
+		const boxACenterBefore = editor.getShapePageBounds(boxA)!.center
+		const boxBCenterBefore = editor.getShapePageBounds(boxB)!.center
+		const distToBoxABefore = Vec.Dist(beforeEndpoints.start, boxACenterBefore)
+		const distToBoxBBefore = Vec.Dist(beforeEndpoints.end, boxBCenterBefore)
+
+		// First group
+		editor.select(boxA, boxB, arrowId)
+		editor.groupShapes(editor.getSelectedShapeIds())
+		const groupId = editor.getOnlySelectedShape()!.id
+
+		// Rotate the group by 90 degrees
+		editor.select(groupId)
+		editor.rotateShapesBy([groupId], HALF_PI)
+
+		// After rotation, the bindings should still be valid
+		const arrowShape = editor.getShape(arrowId) as TLArrowShape
+		const bindings = getArrowBindings(editor, arrowShape)
+		expect(bindings.start).toBeDefined()
+		expect(bindings.start!.toId).toBe(boxA)
+		expect(bindings.end).toBeDefined()
+		expect(bindings.end!.toId).toBe(boxB)
+
+		// The arrow info should be valid
+		const info = getArrowInfo(editor, arrowId)
+		expect(info).toBeDefined()
+		expect(info!.isValid).toBe(true)
+
+		// The arrow endpoints should maintain the same distance to their bound shape centers
+		const afterEndpoints = getArrowPageEndpoints(editor, arrowId)
+		const boxACenterAfter = editor.getShapePageBounds(boxA)!.center
+		const boxBCenterAfter = editor.getShapePageBounds(boxB)!.center
+		const distToBoxAAfter = Vec.Dist(afterEndpoints.start, boxACenterAfter)
+		const distToBoxBAfter = Vec.Dist(afterEndpoints.end, boxBCenterAfter)
+
+		expect(distToBoxAAfter).toBeCloseTo(distToBoxABefore, 0)
+		expect(distToBoxBAfter).toBeCloseTo(distToBoxBBefore, 0)
+	})
+
+	it('preserves arrow bindings after duplicating a group with arrows', () => {
+		// Group all shapes
+		editor.select(boxA, boxB, arrowId)
+		editor.groupShapes(editor.getSelectedShapeIds())
+		const groupId = editor.getOnlySelectedShape()!.id
+
+		// Duplicate the group
+		editor.select(groupId)
+		editor.duplicateShapes(editor.getSelectedShapeIds(), { x: 0, y: 200 })
+
+		// Find the duplicated shapes - they should be children of the page (same parent as original group)
+		const originalGroup = editor.getShape(groupId)!
+		const allGroups = editor
+			.getCurrentPageShapes()
+			.filter((s) => s.type === 'group' && s.id !== groupId)
+		expect(allGroups.length).toBeGreaterThanOrEqual(1)
+
+		const duplicatedGroup = allGroups[0]
+		const duplicatedChildren = editor.getSortedChildIdsForParent(duplicatedGroup.id)
+		const duplicatedArrow = duplicatedChildren
+			.map((id) => editor.getShape(id)!)
+			.find((s) => s.type === 'arrow') as TLArrowShape | undefined
+		expect(duplicatedArrow).toBeDefined()
+
+		// Check that the duplicated arrow has bindings to other children of the same group
+		const dupBindings = getArrowBindings(editor, duplicatedArrow!)
+		expect(dupBindings.start).toBeDefined()
+		expect(dupBindings.end).toBeDefined()
+
+		// Both bound shapes should be in the duplicated group
+		const startShape = editor.getShape(dupBindings.start!.toId)
+		const endShape = editor.getShape(dupBindings.end!.toId)
+		expect(startShape).toBeDefined()
+		expect(endShape).toBeDefined()
+		expect(startShape!.parentId).toBe(duplicatedGroup.id)
+		expect(endShape!.parentId).toBe(duplicatedGroup.id)
+	})
+
+	it('preserves arrow endpoints when shapes are in a frame and grouped', () => {
+		const frameId = createShapeId('frame1')
+		editor.createShapes([{ id: frameId, type: 'frame', x: 50, y: 50, props: { w: 500, h: 300 } }])
+
+		// Move shapes into the frame
+		editor.updateShapes([
+			{ id: boxA, type: 'geo', parentId: frameId, x: 50, y: 50 },
+			{ id: boxB, type: 'geo', parentId: frameId, x: 350, y: 50 },
+			{ id: arrowId, type: 'arrow', parentId: frameId, x: 150, y: 100 },
+		])
+
+		const beforeEndpoints = getArrowPageEndpoints(editor, arrowId)
+
+		// Group shapes inside the frame
+		editor.select(boxA, boxB, arrowId)
+		editor.groupShapes(editor.getSelectedShapeIds())
+
+		const afterEndpoints = getArrowPageEndpoints(editor, arrowId)
+
+		expect(afterEndpoints.start.x).toBeCloseTo(beforeEndpoints.start.x, 1)
+		expect(afterEndpoints.start.y).toBeCloseTo(beforeEndpoints.start.y, 1)
+		expect(afterEndpoints.end.x).toBeCloseTo(beforeEndpoints.end.x, 1)
+		expect(afterEndpoints.end.y).toBeCloseTo(beforeEndpoints.end.y, 1)
+	})
+
+	it('preserves arrow label position after grouping and rotating', () => {
+		// Add a label to the arrow
+		editor.updateShapes([
+			{ id: arrowId, type: 'arrow', props: { richText: toRichText('Test Label') } },
+		])
+
+		// Group
+		editor.select(boxA, boxB, arrowId)
+		editor.groupShapes(editor.getSelectedShapeIds())
+		const groupId = editor.getOnlySelectedShape()!.id
+
+		// Get label position before rotation
+		const arrowShapeBefore = editor.getShape(arrowId) as TLArrowShape
+		const labelPosBefore = arrowShapeBefore.props.labelPosition
+
+		// Rotate
+		editor.select(groupId)
+		editor.rotateShapesBy([groupId], HALF_PI)
+
+		// Get label position after rotation
+		const arrowShapeAfter = editor.getShape(arrowId) as TLArrowShape
+		const labelPosAfter = arrowShapeAfter.props.labelPosition
+
+		// Label position prop should remain the same
+		expect(labelPosAfter).toBeCloseTo(labelPosBefore, 5)
+	})
+
+	it('arrow stays correctly bound after group then rotate then duplicate chain', () => {
+		// Step 1: Group
+		editor.select(boxA, boxB, arrowId)
+		editor.groupShapes(editor.getSelectedShapeIds())
+		const groupId = editor.getOnlySelectedShape()!.id
+
+		// Step 2: Rotate
+		editor.rotateShapesBy([groupId], PI / 6)
+
+		// Step 3: Duplicate
+		editor.select(groupId)
+		editor.duplicateShapes(editor.getSelectedShapeIds(), { x: 50, y: 50 })
+
+		// Find duplicated group
+		const allGroups = editor
+			.getCurrentPageShapes()
+			.filter((s) => s.type === 'group' && s.id !== groupId)
+		expect(allGroups.length).toBeGreaterThanOrEqual(1)
+		const dupGroup = allGroups[0]
+
+		const dupChildren = editor.getSortedChildIdsForParent(dupGroup.id)
+		const dupArrow = dupChildren
+			.map((id) => editor.getShape(id)!)
+			.find((s) => s.type === 'arrow')
+		expect(dupArrow).toBeDefined()
+
+		const dupBindings = getArrowBindings(editor, dupArrow as TLArrowShape)
+		expect(dupBindings.start).toBeDefined()
+		expect(dupBindings.end).toBeDefined()
+
+		// Both bound shapes should be children of the duplicated group
+		const dupStartShape = editor.getShape(dupBindings.start!.toId)
+		const dupEndShape = editor.getShape(dupBindings.end!.toId)
+		expect(dupStartShape).toBeDefined()
+		expect(dupEndShape).toBeDefined()
+		expect(dupStartShape!.parentId).toBe(dupGroup.id)
+		expect(dupEndShape!.parentId).toBe(dupGroup.id)
+
+		// The duplicated arrow's endpoints should maintain similar distance to bound shape centers
+		// as the original arrow (same relative geometry)
+		const dupEndpoints = getArrowPageEndpoints(editor, dupArrow!.id)
+		const dupStartCenter = editor.getShapePageBounds(dupStartShape!)!.center
+		const dupEndCenter = editor.getShapePageBounds(dupEndShape!)!.center
+		const dupDistToStart = Vec.Dist(dupEndpoints.start, dupStartCenter)
+		const dupDistToEnd = Vec.Dist(dupEndpoints.end, dupEndCenter)
+
+		// Original arrow's distances
+		const origEndpoints = getArrowPageEndpoints(editor, arrowId)
+		const origStartCenter = editor.getShapePageBounds(boxA)!.center
+		const origEndCenter = editor.getShapePageBounds(boxB)!.center
+		const origDistToStart = Vec.Dist(origEndpoints.start, origStartCenter)
+		const origDistToEnd = Vec.Dist(origEndpoints.end, origEndCenter)
+
+		expect(dupDistToStart).toBeCloseTo(origDistToStart, 0)
+		expect(dupDistToEnd).toBeCloseTo(origDistToEnd, 0)
 	})
 })
