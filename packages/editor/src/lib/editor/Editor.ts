@@ -140,7 +140,7 @@ import {
 } from '../utils/deepLinks'
 import { getIncrementedName } from '../utils/getIncrementedName'
 import { getReorderingShapesChanges } from '../utils/reorderShapes'
-import { getDroppedShapesToNewParents, kickoutOccludedShapes } from '../utils/reparenting'
+import { kickoutOccludedShapes } from '../utils/reparenting'
 import { TLTextOptions, TiptapEditor } from '../utils/richText'
 import { applyRotationToSnapshotShapes, getRotationSnapshot } from '../utils/rotation'
 import { ReadonlySharedStyleMap, SharedStyle, SharedStyleMap } from '../utils/SharedStylesMap'
@@ -10057,34 +10057,59 @@ export class Editor extends EventEmitter<TLEventMap> {
 				)
 			}
 
-			// Auto-reparent into frames when pasted to page level
+			// Collect the set of new shape IDs for filtering
+			const newShapeIdSet = new Set(newShapes.map((s) => s.id))
+
+			// Auto-reparent into frames when pasted to page level.
+			// Use the common bounds center of all root shapes to find a single
+			// target parent, so that cohesive groups (e.g. a frame + its arrows)
+			// are reparented together rather than split across different frames.
 			if (isPageId(pasteParentId)) {
 				const currentRootShapes = compact(rootShapes.map((s) => this.getShape(s.id)))
-				// Don't reparent into source shapes (prevents a duplicate frame
-				// from being swallowed by its original), and require the shape's
-				// center to be inside the parent (filters out edge-only overlaps)
-				const { reparenting } = getDroppedShapesToNewParents(
-					this,
-					currentRootShapes,
-					(shape, parent) => {
-						if (shapeIdMap.has(parent.id)) return false
-						const shapeBounds = this.getShapePageBounds(shape)
-						const parentBounds = this.getShapePageBounds(parent)
-						if (!shapeBounds || !parentBounds) return false
-						return parentBounds.containsPoint(shapeBounds.center)
-					}
-				)
-				reparenting.forEach((childrenToReparent, newParentId) => {
-					if (childrenToReparent.length === 0) return
-					this.reparentShapes(
-						childrenToReparent.map((s) => s.id),
-						newParentId
+				if (currentRootShapes.length > 0) {
+					const commonBounds = Box.Common(
+						compact(currentRootShapes.map((s) => this.getShapePageBounds(s.id)))
 					)
-				})
+					const targetParent = this.getShapeAtPoint(commonBounds.center, {
+						hitInside: true,
+						hitFrameInside: true,
+						hitLocked: true,
+						filter: (shape) => {
+							// Don't reparent into pasted shapes — neither the originals
+							// (keys of shapeIdMap) nor the copies (values / newShapeIdSet).
+							// This prevents a duplicate frame from being swallowed by its
+							// original, and prevents reparenting a shape to itself.
+							if (shapeIdMap.has(shape.id)) return false
+							if (newShapeIdSet.has(shape.id)) return false
+							const util = this.getShapeUtil(shape)
+							return currentRootShapes.every((rs) =>
+								util.canReceiveNewChildrenOfType?.(shape, rs.type)
+							)
+						},
+					})
+					if (targetParent) {
+						this.reparentShapes(
+							currentRootShapes.map((s) => s.id),
+							targetParent.id
+						)
+					}
+				}
 			}
 
 			// Kick out any pasted root shapes that ended up outside their parent container
-			const newShapeIdSet = new Set(newShapes.map((s) => s.id))
+
+			// Collect shape IDs that have bindings to other pasted shapes.
+			// These shapes (e.g. arrows) should not be kicked out even if they
+			// have no children, because they are intentionally pasted alongside
+			// the shapes they connect to.
+			const shapeIdsWithPastedBindings = new Set<TLShapeId>()
+			for (const binding of newBindings) {
+				if (newShapeIdSet.has(binding.fromId) && newShapeIdSet.has(binding.toId)) {
+					shapeIdsWithPastedBindings.add(binding.fromId)
+					shapeIdsWithPastedBindings.add(binding.toId)
+				}
+			}
+
 			const shapesToKickout = rootShapes
 				.map((s) => s.id)
 				.filter((id) => {
@@ -10092,6 +10117,9 @@ export class Editor extends EventEmitter<TLEventMap> {
 					if (!shape) return false
 					// Only check shapes that are children of a shape (not page)
 					if (isPageId(shape.parentId)) return false
+					// Don't kick out shapes that have bindings to other pasted shapes
+					// (e.g. arrows connecting to pasted boxes should stay with them)
+					if (shapeIdsWithPastedBindings.has(id)) return false
 					// Don't check containers with pasted children (preserves intentional
 					// parent-child relationships from the copied content)
 					const children = this.getSortedChildIdsForParent(id)

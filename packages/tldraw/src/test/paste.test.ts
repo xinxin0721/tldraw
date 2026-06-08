@@ -1,4 +1,11 @@
-import { TLFrameShape, TLGeoShape, approximately, createShapeId } from '@tldraw/editor'
+import {
+	TLArrowShape,
+	TLFrameShape,
+	TLGeoShape,
+	approximately,
+	createShapeId,
+} from '@tldraw/editor'
+import { getArrowBindings } from '../lib/shapes/arrow/shared'
 import { TestEditor } from './TestEditor'
 
 let editor: TestEditor
@@ -11,6 +18,7 @@ const ids = {
 	frame2: createShapeId('frame2'),
 	frame3: createShapeId('frame3'),
 	frame4: createShapeId('frame4'),
+	arrow1: createShapeId('arrow1'),
 }
 
 beforeEach(() => {
@@ -663,5 +671,318 @@ describe('When pasting into frames...', () => {
 		// The left and right shapes are far outside the frame → kicked out to page
 		expect(left.parentId).toBe(editor.getCurrentPageId())
 		expect(right.parentId).toBe(editor.getCurrentPageId())
+	})
+})
+
+describe('When pasting complex content with frames and arrows', () => {
+	it('keeps arrows inside the target frame when pasting frame + shapes + arrow (arrow inside frame)', () => {
+		editor.selectAll().deleteShapes(editor.getSelectedShapeIds())
+
+		// Create frame1 with box1, box2, and arrow1 inside it
+		editor.createShapes([
+			{ id: ids.frame1, type: 'frame', x: 0, y: 0, props: { w: 200, h: 200 } },
+			{ id: ids.box1, type: 'geo', x: 20, y: 20, props: { w: 50, h: 50 } },
+			{ id: ids.box2, type: 'geo', x: 130, y: 130, props: { w: 50, h: 50 } },
+			{ id: ids.arrow1, type: 'arrow', x: 45, y: 45 },
+		])
+		// box1, box2, arrow1 are children of frame1
+		editor.reparentShapes([ids.box1, ids.box2, ids.arrow1], ids.frame1)
+		// Create bindings: arrow1 → box1 (start), arrow1 → box2 (end)
+		editor.createBindings([
+			{
+				fromId: ids.arrow1,
+				toId: ids.box1,
+				type: 'arrow',
+				props: {
+					terminal: 'start',
+					normalizedAnchor: { x: 0.5, y: 0.5 },
+					isExact: false,
+					isPrecise: false,
+				},
+			},
+			{
+				fromId: ids.arrow1,
+				toId: ids.box2,
+				type: 'arrow',
+				props: {
+					terminal: 'end',
+					normalizedAnchor: { x: 0.5, y: 0.5 },
+					isExact: false,
+					isPrecise: false,
+				},
+			},
+		])
+
+		// Create frame2 as paste target (far from frame1)
+		editor.createShapes([
+			{ id: ids.frame2, type: 'frame', x: 500, y: 500, props: { w: 300, h: 300 } },
+		])
+
+		// Copy frame1 (includes children: box1, box2, arrow1)
+		editor.select(ids.frame1)
+		editor.copy()
+
+		// Paste into frame2
+		editor.select(ids.frame2)
+		editor.paste()
+
+		// Find the pasted shapes
+		const pastedFrame = editor
+			.getCurrentPageShapes()
+			.find((s) => s.type === 'frame' && s.id !== ids.frame1 && s.id !== ids.frame2)!
+		const pastedBoxes = editor
+			.getCurrentPageShapes()
+			.filter((s) => s.type === 'geo')
+			.filter((s) => s.parentId === pastedFrame.id)
+		const pastedArrow = editor
+			.getCurrentPageShapes()
+			.find((s) => s.type === 'arrow' && s.id !== ids.arrow1)!
+
+		// The pasted frame should be inside frame2
+		expect(pastedFrame.parentId).toBe(ids.frame2)
+
+		// The pasted boxes should be inside the pasted frame
+		expect(pastedBoxes).toHaveLength(2)
+		expect(pastedBoxes[0].parentId).toBe(pastedFrame.id)
+		expect(pastedBoxes[1].parentId).toBe(pastedFrame.id)
+
+		// The pasted arrow should be inside the pasted frame (NOT kicked out)
+		expect(pastedArrow.parentId).toBe(pastedFrame.id)
+
+		// Arrow bindings should point to the pasted boxes
+		const bindings = getArrowBindings(editor, pastedArrow as TLArrowShape)
+		const pastedBoxIds = new Set(pastedBoxes.map((b) => b.id))
+		expect(bindings.start?.toId && pastedBoxIds.has(bindings.start.toId)).toBe(true)
+		expect(bindings.end?.toId && pastedBoxIds.has(bindings.end.toId)).toBe(true)
+	})
+
+	it('keeps arrows together with frame when arrow is at page level', () => {
+		editor.selectAll().deleteShapes(editor.getSelectedShapeIds())
+
+		// Create frame1 with box1, box2 inside, but arrow1 at page level
+		editor.createShapes([
+			{ id: ids.frame1, type: 'frame', x: 0, y: 0, props: { w: 200, h: 200 } },
+			{ id: ids.box1, type: 'geo', x: 20, y: 20, props: { w: 50, h: 50 } },
+			{ id: ids.box2, type: 'geo', x: 130, y: 130, props: { w: 50, h: 50 } },
+			{ id: ids.arrow1, type: 'arrow', x: 45, y: 45 },
+		])
+		editor.reparentShapes([ids.box1, ids.box2], ids.frame1)
+		// Explicitly ensure arrow1 is at page level (it may have been auto-reparented into frame1)
+		editor.reparentShapes([ids.arrow1], editor.getCurrentPageId())
+
+		editor.createBindings([
+			{
+				fromId: ids.arrow1,
+				toId: ids.box1,
+				type: 'arrow',
+				props: {
+					terminal: 'start',
+					normalizedAnchor: { x: 0.5, y: 0.5 },
+					isExact: false,
+					isPrecise: false,
+				},
+			},
+			{
+				fromId: ids.arrow1,
+				toId: ids.box2,
+				type: 'arrow',
+				props: {
+					terminal: 'end',
+					normalizedAnchor: { x: 0.5, y: 0.5 },
+					isExact: false,
+					isPrecise: false,
+				},
+			},
+		])
+
+		// Create frame2 as paste target
+		editor.createShapes([
+			{ id: ids.frame2, type: 'frame', x: 500, y: 500, props: { w: 300, h: 300 } },
+		])
+
+		// Copy frame1 + arrow1
+		editor.select(ids.frame1, ids.arrow1)
+		editor.copy()
+
+		// Paste into frame2
+		editor.select(ids.frame2)
+		editor.paste()
+
+		// Find pasted shapes
+		const pastedFrame = editor
+			.getCurrentPageShapes()
+			.find((s) => s.type === 'frame' && s.id !== ids.frame1 && s.id !== ids.frame2)!
+		const pastedArrow = editor
+			.getCurrentPageShapes()
+			.find((s) => s.type === 'arrow' && s.id !== ids.arrow1)!
+
+		// The pasted frame should be inside frame2
+		expect(pastedFrame.parentId).toBe(ids.frame2)
+
+		// The pasted arrow should be a descendant of frame2 (either direct child or inside pasted frame)
+		const arrowParentId = pastedArrow.parentId
+		const isDirectChildOfFrame2 = arrowParentId === ids.frame2
+		const isChildOfPastedFrame = arrowParentId === pastedFrame.id
+		expect(isDirectChildOfFrame2 || isChildOfPastedFrame).toBe(true)
+
+		// Arrow bindings should still point to valid shapes
+		const bindings = getArrowBindings(editor, pastedArrow as TLArrowShape)
+		expect(bindings.start).toBeDefined()
+		expect(bindings.end).toBeDefined()
+		// The bound shapes should be the pasted boxes (children of the pasted frame)
+		const pastedBoxIds = editor
+			.getSortedChildIdsForParent(pastedFrame.id)
+			.filter((id) => editor.getShape(id)?.type === 'geo')
+		expect(pastedBoxIds.includes(bindings.start!.toId)).toBe(true)
+		expect(pastedBoxIds.includes(bindings.end!.toId)).toBe(true)
+	})
+
+	it('reparents all root shapes to the same frame when pasting to page', () => {
+		editor.selectAll().deleteShapes(editor.getSelectedShapeIds())
+
+		// Create a target frame in the viewport center area
+		const viewportCenter = editor.getViewportPageBounds().center
+		editor.createShapes([
+			{
+				id: ids.frame2,
+				type: 'frame',
+				x: viewportCenter.x - 200,
+				y: viewportCenter.y - 200,
+				props: { w: 400, h: 400 },
+			},
+		])
+
+		// Create frame1 with shapes and arrow far from the viewport
+		editor.createShapes([
+			{ id: ids.frame1, type: 'frame', x: -1000, y: -1000, props: { w: 100, h: 100 } },
+			{ id: ids.box1, type: 'geo', x: -990, y: -990, props: { w: 30, h: 30 } },
+			{ id: ids.box2, type: 'geo', x: -940, y: -940, props: { w: 30, h: 30 } },
+			{ id: ids.arrow1, type: 'arrow', x: -980, y: -980 },
+		])
+		editor.reparentShapes([ids.box1, ids.box2], ids.frame1)
+		// Ensure arrow1 is at page level
+		editor.reparentShapes([ids.arrow1], editor.getCurrentPageId())
+
+		editor.createBindings([
+			{
+				fromId: ids.arrow1,
+				toId: ids.box1,
+				type: 'arrow',
+				props: {
+					terminal: 'start',
+					normalizedAnchor: { x: 0.5, y: 0.5 },
+					isExact: false,
+					isPrecise: false,
+				},
+			},
+			{
+				fromId: ids.arrow1,
+				toId: ids.box2,
+				type: 'arrow',
+				props: {
+					terminal: 'end',
+					normalizedAnchor: { x: 0.5, y: 0.5 },
+					isExact: false,
+					isPrecise: false,
+				},
+			},
+		])
+
+		// Copy frame1 + arrow1
+		editor.select(ids.frame1, ids.arrow1)
+		editor.copy()
+
+		// Delete originals and paste to page (nothing selected)
+		editor.deleteShapes([ids.frame1, ids.arrow1])
+		editor.selectNone()
+
+		// Set camera so viewport center is where frame2 is
+		editor.setCamera({
+			x: viewportCenter.x - editor.getViewportScreenBounds().w / 2,
+			y: viewportCenter.y - editor.getViewportScreenBounds().h / 2,
+			z: 1,
+		})
+
+		editor.paste()
+
+		// Find pasted shapes
+		const pastedFrame = editor
+			.getCurrentPageShapes()
+			.find((s) => s.type === 'frame' && s.id !== ids.frame2)!
+		const pastedArrow = editor.getCurrentPageShapes().find((s) => s.type === 'arrow')!
+
+		// Both pasted frame and arrow should be inside frame2 (not split across different parents)
+		// The arrow may end up inside the pasted frame due to geometric containment,
+		// which is acceptable as long as both are descendants of frame2.
+		expect(pastedFrame.parentId).toBe(ids.frame2)
+		const arrowAncestors = editor.getShapeAncestors(pastedArrow.id).map((s) => s.id)
+		expect(arrowAncestors.includes(ids.frame2)).toBe(true)
+	})
+
+	it('preserves arrow binding targets after paste', () => {
+		editor.selectAll().deleteShapes(editor.getSelectedShapeIds())
+
+		editor.createShapes([
+			{ id: ids.box1, type: 'geo', x: 100, y: 100, props: { w: 100, h: 100 } },
+			{ id: ids.box2, type: 'geo', x: 400, y: 400, props: { w: 100, h: 100 } },
+			{ id: ids.arrow1, type: 'arrow', x: 200, y: 200 },
+		])
+
+		editor.createBindings([
+			{
+				fromId: ids.arrow1,
+				toId: ids.box1,
+				type: 'arrow',
+				props: {
+					terminal: 'start',
+					normalizedAnchor: { x: 0.5, y: 0.5 },
+					isExact: false,
+					isPrecise: false,
+				},
+			},
+			{
+				fromId: ids.arrow1,
+				toId: ids.box2,
+				type: 'arrow',
+				props: {
+					terminal: 'end',
+					normalizedAnchor: { x: 0.5, y: 0.5 },
+					isExact: false,
+					isPrecise: false,
+				},
+			},
+		])
+
+		// Create a target frame
+		editor.createShapes([
+			{ id: ids.frame1, type: 'frame', x: 800, y: 800, props: { w: 600, h: 600 } },
+		])
+
+		editor.select(ids.box1, ids.box2, ids.arrow1)
+		editor.copy()
+		editor.select(ids.frame1)
+		editor.paste()
+
+		// Find the pasted arrow
+		const pastedArrow = editor
+			.getCurrentPageShapes()
+			.filter((s) => s.type === 'arrow')
+			.find((s) => s.id !== ids.arrow1)!
+
+		// Find the pasted boxes (not the originals)
+		const pastedBoxes = editor
+			.getCurrentPageShapes()
+			.filter((s) => s.type === 'geo' && s.id !== ids.box1 && s.id !== ids.box2)
+
+		expect(pastedBoxes).toHaveLength(2)
+
+		const bindings = getArrowBindings(editor, pastedArrow as TLArrowShape)
+
+		// Bindings should point to the pasted boxes, not the originals
+		const pastedBoxIds = new Set(pastedBoxes.map((b) => b.id))
+		expect(bindings.start?.toId && pastedBoxIds.has(bindings.start.toId)).toBe(true)
+		expect(bindings.end?.toId && pastedBoxIds.has(bindings.end.toId)).toBe(true)
+		expect(bindings.start?.toId).not.toBe(ids.box1)
+		expect(bindings.end?.toId).not.toBe(ids.box2)
 	})
 })
