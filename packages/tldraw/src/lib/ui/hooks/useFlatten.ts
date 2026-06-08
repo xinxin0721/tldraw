@@ -113,6 +113,27 @@ export async function flattenShapesToImages(
 
 	const createdShapeIds: TLShapeId[] = []
 
+	// During flatten, each group's shapes are deleted then a replacement image is created.
+	// The intermediate state temporarily has one more shape than the current count.
+	// If we're already at the limit, createShape would silently fail after deleteShapes,
+	// resulting in data loss. Pre-check to prevent this.
+	const groupsToProcess = groups.filter((g) => g.asset)
+	if (groupsToProcess.length > 0) {
+		const currentCount = editor.getCurrentPageShapeIds().size
+		if (currentCount >= editor.options.maxShapesPerPage) {
+			const pageId = editor.getCurrentPageId()
+			const page = editor.getPage(pageId)
+			if (page) {
+				editor.emit('max-shapes', {
+					name: page.name,
+					pageId,
+					count: editor.options.maxShapesPerPage,
+				})
+			}
+			return createdShapeIds
+		}
+	}
+
 	transact(() => {
 		for (const group of groups) {
 			const { asset, bounds, shapes } = group

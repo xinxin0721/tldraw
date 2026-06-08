@@ -419,20 +419,45 @@ export function ActionsProvider({ overrides, children }: ActionsProviderProps) {
 					trackEvent('convert-to-bookmark', { source })
 					const shapes = editor.getSelectedShapes()
 
+					// Collect eligible embed shapes before any mutations
+					const eligibleShapes: {
+						shape: TLShape
+						url: string
+						center: { x: number; y: number }
+					}[] = []
+					for (const shape of shapes) {
+						if (!shape || !editor.isShapeOfType(shape, 'embed') || !shape.props.url) continue
+						const center = editor.getShapePageBounds(shape)?.center
+						if (!center) continue
+						eligibleShapes.push({ shape, url: shape.props.url, center })
+					}
+
+					if (eligibleShapes.length === 0) return
+
+					// Pre-check: this is a 1:1 replacement. Guard against silent failure.
+					const currentCount = editor.getCurrentPageShapeIds().size
+					if (currentCount > editor.options.maxShapesPerPage) {
+						const pageId = editor.getCurrentPageId()
+						const page = editor.getPage(pageId)
+						if (page) {
+							editor.emit('max-shapes', {
+								name: page.name,
+								pageId,
+								count: editor.options.maxShapesPerPage,
+							})
+						}
+						return
+					}
+
 					const markId = editor.markHistoryStoppingPoint('convert shapes to bookmark')
 
 					const creationPromises: Promise<Result<any, any>>[] = []
 
-					for (const shape of shapes) {
-						if (!shape || !editor.isShapeOfType(shape, 'embed') || !shape.props.url) continue
-
-						const center = editor.getShapePageBounds(shape)?.center
-
-						if (!center) continue
+					for (const { shape, url, center } of eligibleShapes) {
 						editor.deleteShapes([shape.id])
 
 						creationPromises.push(
-							createBookmarkFromUrl(editor, { url: shape.props.url, center }).then((res) => {
+							createBookmarkFromUrl(editor, { url, center }).then((res) => {
 								if (!res.ok) {
 									throw new Error(res.error)
 								}
@@ -494,6 +519,24 @@ export function ActionsProvider({ overrides, children }: ActionsProviderProps) {
 
 							createList.push(shapeToCreate)
 							deleteList.push(shape.id)
+						}
+
+						// Pre-check: this is a 1:1 replacement so createList should never
+						// exceed deleteList. Guard against createShapes silent failure anyway.
+						if (createList.length === 0) return
+						const currentCount = editor.getCurrentPageShapeIds().size
+						const netCount = currentCount - deleteList.length + createList.length
+						if (netCount > editor.options.maxShapesPerPage) {
+							const pageId = editor.getCurrentPageId()
+							const page = editor.getPage(pageId)
+							if (page) {
+								editor.emit('max-shapes', {
+									name: page.name,
+									pageId,
+									count: editor.options.maxShapesPerPage,
+								})
+							}
+							return
 						}
 
 						editor.markHistoryStoppingPoint('convert shapes to embed')

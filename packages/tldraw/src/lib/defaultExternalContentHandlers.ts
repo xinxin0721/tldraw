@@ -721,6 +721,16 @@ export async function createShapesForAssets(
 
 				// Re-position shapes so that the center of the group is at the provided point
 				centerSelectionAroundPoint(editor, position)
+			} else {
+				const pageId = editor.getCurrentPageId()
+				const page = editor.getPage(pageId)
+				if (page) {
+					editor.emit('max-shapes', {
+						name: page.name,
+						pageId,
+						count: editor.options.maxShapesPerPage,
+					})
+				}
 			}
 		})
 	})

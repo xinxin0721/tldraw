@@ -145,6 +145,20 @@ export async function createBookmarkFromUrl(
 	}
 ): Promise<Result<TLBookmarkShape, string>> {
 	try {
+		// Pre-check: avoid fetching the asset if we can't create the shape
+		if (!editor.canCreateShapes([{ type: 'bookmark' }])) {
+			const pageId = editor.getCurrentPageId()
+			const page = editor.getPage(pageId)
+			if (page) {
+				editor.emit('max-shapes', {
+					name: page.name,
+					pageId,
+					count: editor.options.maxShapesPerPage,
+				})
+			}
+			return Result.err('Maximum shapes reached')
+		}
+
 		// Create the bookmark asset with unfurled metadata
 		const asset = await editor.getAssetForExternalContent({ type: 'url', url })
 

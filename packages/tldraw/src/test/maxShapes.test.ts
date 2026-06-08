@@ -1,4 +1,4 @@
-import { createShapeId } from '@tldraw/editor'
+import { PageRecordType, createShapeId } from '@tldraw/editor'
 import { vi } from 'vitest'
 import { TestEditor } from './TestEditor'
 
@@ -336,6 +336,292 @@ describe('Maximum shapes behavior', () => {
 			moreShapes.forEach((shape) => {
 				expect(editor.getShape(shape.id)).toBeDefined()
 			})
+		})
+	})
+
+	describe('duplicateShapes at limit', () => {
+		it('should refuse to duplicate when at limit and emit max-shapes event', () => {
+			// Fill to capacity
+			const shapeIds = Array.from({ length: 5 }, (_, i) => createShapeId(`shape-${i}`))
+			editor.createShapes(
+				shapeIds.map((id, i) => ({
+					id,
+					type: 'geo' as const,
+					x: i * 50,
+					y: 0,
+					props: { w: 40, h: 40 },
+				}))
+			)
+			expect(editor.getCurrentPageShapeIds().size).toBe(5)
+
+			const handler = vi.fn()
+			editor.addListener('max-shapes', handler)
+
+			// Try to duplicate one shape — should fail cleanly
+			editor.select(shapeIds[0])
+			editor.duplicateShapes([shapeIds[0]])
+
+			// No new shapes created
+			expect(editor.getCurrentPageShapeIds().size).toBe(5)
+			// max-shapes event emitted
+			expect(handler).toHaveBeenCalledWith({
+				name: expect.any(String),
+				pageId: editor.getCurrentPageId(),
+				count: 5,
+			})
+		})
+
+		it('should duplicate successfully when under limit', () => {
+			const shapeIds = Array.from({ length: 3 }, (_, i) => createShapeId(`shape-${i}`))
+			editor.createShapes(
+				shapeIds.map((id, i) => ({
+					id,
+					type: 'geo' as const,
+					x: i * 50,
+					y: 0,
+					props: { w: 40, h: 40 },
+				}))
+			)
+
+			editor.select(shapeIds[0])
+			editor.duplicateShapes([shapeIds[0]])
+
+			expect(editor.getCurrentPageShapeIds().size).toBe(4)
+		})
+	})
+
+	describe('putContentOntoCurrentPage at limit', () => {
+		it('should refuse to paste content when at limit', () => {
+			// Create a shape and capture its content (with correct schema)
+			const sourceId = createShapeId('source')
+			editor.createShapes([
+				{
+					id: sourceId,
+					type: 'geo',
+					x: 0,
+					y: 0,
+					props: { w: 40, h: 40 },
+				},
+			])
+			const content = editor.getContentFromCurrentPage([sourceId])!
+
+			// Delete and fill to capacity
+			editor.deleteShapes([sourceId])
+			editor.createShapes(
+				Array.from({ length: 5 }, (_, i) => ({
+					id: createShapeId(`shape-${i}`),
+					type: 'geo' as const,
+					x: i * 50,
+					y: 0,
+					props: { w: 40, h: 40 },
+				}))
+			)
+			expect(editor.getCurrentPageShapeIds().size).toBe(5)
+
+			const handler = vi.fn()
+			editor.addListener('max-shapes', handler)
+
+			editor.putContentOntoCurrentPage(content)
+
+			// No new shapes created
+			expect(editor.getCurrentPageShapeIds().size).toBe(5)
+			expect(handler).toHaveBeenCalled()
+		})
+
+		it('should paste successfully when under limit', () => {
+			// Create a shape and capture its content
+			const sourceId = createShapeId('source')
+			editor.createShapes([
+				{
+					id: sourceId,
+					type: 'geo',
+					x: 0,
+					y: 0,
+					props: { w: 40, h: 40 },
+				},
+			])
+			const content = editor.getContentFromCurrentPage([sourceId])!
+
+			// Delete and create fewer shapes, leaving room
+			editor.deleteShapes([sourceId])
+			editor.createShapes(
+				Array.from({ length: 3 }, (_, i) => ({
+					id: createShapeId(`shape-${i}`),
+					type: 'geo' as const,
+					x: i * 50,
+					y: 0,
+					props: { w: 40, h: 40 },
+				}))
+			)
+
+			editor.putContentOntoCurrentPage(content)
+
+			expect(editor.getCurrentPageShapeIds().size).toBe(4)
+		})
+	})
+
+	describe('moveShapesToPage at limit', () => {
+		it('should refuse to move shapes when destination page is at limit', () => {
+			const page1Id = editor.getCurrentPageId()
+
+			// Create a second page with proper page ID prefix
+			const page2Id = PageRecordType.createId()
+			editor.createPage({ name: 'Page 2', id: page2Id })
+
+			// Fill page2 to capacity
+			editor.setCurrentPage(page2Id)
+			editor.createShapes(
+				Array.from({ length: 5 }, (_, i) => ({
+					id: createShapeId(`page2-shape-${i}`),
+					type: 'geo' as const,
+					x: i * 50,
+					y: 0,
+					props: { w: 40, h: 40 },
+				}))
+			)
+			expect(editor.getCurrentPageShapeIds().size).toBe(5)
+
+			// Switch back to page1 and create a shape
+			editor.setCurrentPage(page1Id)
+			const shapeToMoveId = createShapeId('to-move')
+			editor.createShapes([
+				{
+					id: shapeToMoveId,
+					type: 'geo',
+					x: 0,
+					y: 0,
+					props: { w: 40, h: 40 },
+				},
+			])
+
+			const handler = vi.fn()
+			editor.addListener('max-shapes', handler)
+
+			// Try to move shape from page1 to page2 — should fail
+			editor.moveShapesToPage([shapeToMoveId], page2Id)
+
+			// Shape stays on page1
+			expect(editor.getCurrentPageShapeIds().size).toBe(1)
+			// page2 still has 5 shapes
+			expect(editor.getPageShapeIds(page2Id).size).toBe(5)
+			expect(handler).toHaveBeenCalled()
+		})
+	})
+
+	describe('groupShapes at limit', () => {
+		it('should refuse to group when at limit and preserve hierarchy', () => {
+			// Fill to capacity
+			const shapeIds = Array.from({ length: 5 }, (_, i) => createShapeId(`shape-${i}`))
+			editor.createShapes(
+				shapeIds.map((id, i) => ({
+					id,
+					type: 'geo' as const,
+					x: i * 50,
+					y: 0,
+					props: { w: 40, h: 40 },
+				}))
+			)
+			expect(editor.getCurrentPageShapeIds().size).toBe(5)
+
+			// Record original parentIds
+			const originalParentIds = shapeIds.map((id) => editor.getShape(id)!.parentId)
+
+			const handler = vi.fn()
+			editor.addListener('max-shapes', handler)
+
+			// Try to group shapes — should fail cleanly
+			editor.select(shapeIds[0], shapeIds[1])
+			editor.groupShapes([shapeIds[0], shapeIds[1]])
+
+			// No group shape created
+			expect(editor.getCurrentPageShapeIds().size).toBe(5)
+
+			// Hierarchy preserved — parentIds unchanged
+			shapeIds.forEach((id, i) => {
+				expect(editor.getShape(id)!.parentId).toBe(originalParentIds[i])
+			})
+
+			expect(handler).toHaveBeenCalled()
+		})
+
+		it('should group successfully when under limit', () => {
+			const shapeIds = Array.from({ length: 3 }, (_, i) => createShapeId(`shape-${i}`))
+			editor.createShapes(
+				shapeIds.map((id, i) => ({
+					id,
+					type: 'geo' as const,
+					x: i * 50,
+					y: 0,
+					props: { w: 40, h: 40 },
+				}))
+			)
+
+			editor.select(shapeIds[0], shapeIds[1])
+			editor.groupShapes([shapeIds[0], shapeIds[1]])
+
+			// Group shape created: 3 original + 1 group = 4
+			expect(editor.getCurrentPageShapeIds().size).toBe(4)
+		})
+	})
+
+	describe('duplicatePage at limit', () => {
+		it('should refuse to duplicate page when shapes exceed limit', () => {
+			// Use a separate editor with a very low limit to set up the scenario
+			const lowLimitEditor = new TestEditor({
+				options: { maxShapesPerPage: 2 },
+			})
+
+			// Fill to capacity
+			lowLimitEditor.createShapes(
+				Array.from({ length: 2 }, (_, i) => ({
+					id: createShapeId(`low-shape-${i}`),
+					type: 'geo' as const,
+					x: i * 50,
+					y: 0,
+					props: { w: 40, h: 40 },
+				}))
+			)
+			expect(lowLimitEditor.getCurrentPageShapeIds().size).toBe(2)
+
+			// Lower the limit after shapes are created, simulating a runtime change
+			// This creates a scenario where existing page content exceeds the new limit
+			;(lowLimitEditor as any).options = {
+				...lowLimitEditor.options,
+				maxShapesPerPage: 1,
+			}
+
+			const pagesBefore = lowLimitEditor.getPages().length
+
+			const handler = vi.fn()
+			lowLimitEditor.addListener('max-shapes', handler)
+
+			// Try to duplicate the page — 2 shapes > limit of 1
+			lowLimitEditor.duplicatePage(lowLimitEditor.getCurrentPageId())
+
+			// No new page created
+			expect(lowLimitEditor.getPages().length).toBe(pagesBefore)
+			expect(handler).toHaveBeenCalled()
+		})
+
+		it('should duplicate page successfully when shapes fit within limit', () => {
+			// Only create 2 shapes, leaving room
+			editor.createShapes(
+				Array.from({ length: 2 }, (_, i) => ({
+					id: createShapeId(`shape-${i}`),
+					type: 'geo' as const,
+					x: i * 50,
+					y: 0,
+					props: { w: 40, h: 40 },
+				}))
+			)
+
+			const pagesBefore = editor.getPages().length
+
+			editor.duplicatePage(editor.getCurrentPageId())
+
+			// New page created with duplicated shapes
+			expect(editor.getPages().length).toBe(pagesBefore + 1)
+			expect(editor.getCurrentPageShapes().length).toBe(2)
 		})
 	})
 })

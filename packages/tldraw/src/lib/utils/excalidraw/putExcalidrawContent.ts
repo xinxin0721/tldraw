@@ -336,6 +336,23 @@ export async function putExcalidrawContent(
 
 	const p = point ?? (editor.inputs.getShiftKey() ? editor.inputs.getCurrentPagePoint() : undefined)
 
+	// Account for both base shapes and group shapes that will be created afterward.
+	// Without this, putContentOntoCurrentPage succeeds but groupShapes may fail partway through.
+	const groupCount = [...groupShapeIdToChildren.values()].filter((ids) => ids.length > 1).length
+	const totalNewShapes = tldrawContent.shapes.length + groupCount
+	if (totalNewShapes + editor.getCurrentPageShapeIds().size > editor.options.maxShapesPerPage) {
+		const pageId = editor.getCurrentPageId()
+		const page = editor.getPage(pageId)
+		if (page) {
+			editor.emit('max-shapes', {
+				name: page.name,
+				pageId,
+				count: editor.options.maxShapesPerPage,
+			})
+		}
+		return
+	}
+
 	editor.putContentOntoCurrentPage(tldrawContent, {
 		point: p,
 		select: false,

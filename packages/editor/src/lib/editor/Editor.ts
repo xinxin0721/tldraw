@@ -5043,6 +5043,14 @@ export class Editor extends EventEmitter<TLEventMap> {
 		const prevCamera = { ...this.getCamera() }
 		const content = this.getContentFromCurrentPage(this.getSortedChildIdsForParent(freshPage.id))
 
+		// Check if the content would exceed the shape limit on the new (empty) page.
+		// Without this, the page is created but putContentOntoCurrentPage silently fails,
+		// leaving the user with an empty duplicate page.
+		if (content && content.shapes.length > this.options.maxShapesPerPage) {
+			alertMaxShapes(this, id)
+			return this
+		}
+
 		this.run(() => {
 			const pages = this.getPages()
 			const index = getIndexBetween(freshPage.index, pages[pages.indexOf(freshPage) + 1]?.index)
@@ -8816,6 +8824,13 @@ export class Editor extends EventEmitter<TLEventMap> {
 			.sort(sortByIndex)
 
 		const highestIndex = shapesWithRootParent[shapesWithRootParent.length - 1]?.index
+
+		// Check if we can create the group shape before entering the run block.
+		// Without this, createShapes silently returns and reparentShapes corrupts the hierarchy.
+		if (!this.canCreateShapes([{ type: 'group' }])) {
+			alertMaxShapes(this)
+			return this
+		}
 
 		this.run(() => {
 			this.createShapes([
