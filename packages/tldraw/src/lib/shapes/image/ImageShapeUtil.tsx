@@ -313,10 +313,16 @@ export class ImageShapeUtil extends BaseBoxShapeUtil<TLImageShape> {
 			const endTL = endShape.props.crop?.topLeft || { x: 0, y: 0 }
 			const endBR = endShape.props.crop?.bottomRight || { x: 1, y: 1 }
 
-			return {
+			const isCircle = (t > 0.5 ? endShape : startShape).props.crop?.isCircle
+
+			const result: NonNullable<TLImageShapeProps['crop']> = {
 				topLeft: { x: lerp(startTL.x, endTL.x, t), y: lerp(startTL.y, endTL.y, t) },
 				bottomRight: { x: lerp(startBR.x, endBR.x, t), y: lerp(startBR.y, endBR.y, t) },
 			}
+			if (isCircle != null) {
+				result.isCircle = isCircle
+			}
+			return result
 		}
 
 		return {

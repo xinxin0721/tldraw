@@ -192,8 +192,8 @@ export async function defaultHandleExternalFileReplaceContent(
 		const currentCrop = imageShape.props.crop
 
 		// Calculate new dimensions that preserve the current visual size of the cropped area
-		let newWidth = assetInfoPartial.props.w
-		let newHeight = assetInfoPartial.props.h
+		let newWidth: number
+		let newHeight: number
 		let newX = imageShape.x
 		let newY = imageShape.y
 		let finalCrop = currentCrop
@@ -211,6 +211,17 @@ export async function defaultHandleExternalFileReplaceContent(
 			newHeight = result.h
 			newX = result.x
 			newY = result.y
+		} else {
+			// No crop: preserve the shape's current width, adjust height to match
+			// the new image's aspect ratio, and keep the visual center stable.
+			newWidth = imageShape.props.w
+			if (assetInfoPartial.props.w > 0) {
+				newHeight = (imageShape.props.w * assetInfoPartial.props.h) / assetInfoPartial.props.w
+			} else {
+				newHeight = imageShape.props.h
+			}
+			const pageCenterY = imageShape.y + imageShape.props.h / 2
+			newY = pageCenterY - newHeight / 2
 		}
 
 		editor.updateShapes([
