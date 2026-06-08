@@ -238,11 +238,21 @@ export function loadSessionStateSnapshotIntoStore(
 	const primary = opts?.forceOverwrite ? res : preserved
 	const secondary = opts?.forceOverwrite ? preserved : res
 
+	// Pre-validate currentPageId so we never write a stale reference into the store.
+	// ensureStoreIsUsable will still act as a final safety net.
+	const pageIds = store.query.ids('page').get()
+	const candidatePageId = res.currentPageId ?? existingInstance?.currentPageId
+	const validatedCurrentPageId =
+		candidatePageId && pageIds.has(candidatePageId)
+			? candidatePageId
+			: existingInstance?.currentPageId && pageIds.has(existingInstance.currentPageId)
+				? existingInstance.currentPageId
+				: ([...pageIds][0] ?? existingInstance?.currentPageId)
+
 	const instanceState = store.schema.types.instance.create({
 		id: TLINSTANCE_ID,
 		...preserved,
-		// the integrity checker will ensure that the currentPageId is valid
-		currentPageId: res.currentPageId ?? existingInstance?.currentPageId,
+		currentPageId: validatedCurrentPageId,
 		isDebugMode: primary?.isDebugMode ?? secondary?.isDebugMode,
 		isFocusMode: primary?.isFocusMode ?? secondary?.isFocusMode,
 		isToolLocked: primary?.isToolLocked ?? secondary?.isToolLocked,
@@ -257,6 +267,14 @@ export function loadSessionStateSnapshotIntoStore(
 			const instancePageState = InstancePageStateRecordType.createId(ps.pageId)
 			const previousCamera = store.get(cameraId)
 			const previousInstanceState = store.get(instancePageState)
+
+			// Pre-validate shape references so we never write stale IDs into the store.
+			const rawSelectedIds = ps.selectedShapeIds ?? previousInstanceState?.selectedShapeIds
+			const validatedSelectedIds = rawSelectedIds?.filter((id) => store.has(id))
+			const rawFocusedGroupId = ps.focusedGroupId ?? previousInstanceState?.focusedGroupId
+			const validatedFocusedGroupId =
+				rawFocusedGroupId && store.has(rawFocusedGroupId) ? rawFocusedGroupId : null
+
 			store.put([
 				CameraRecordType.create({
 					id: cameraId,
@@ -267,8 +285,8 @@ export function loadSessionStateSnapshotIntoStore(
 				InstancePageStateRecordType.create({
 					id: instancePageState,
 					pageId: ps.pageId,
-					selectedShapeIds: ps.selectedShapeIds ?? previousInstanceState?.selectedShapeIds,
-					focusedGroupId: ps.focusedGroupId ?? previousInstanceState?.focusedGroupId,
+					selectedShapeIds: validatedSelectedIds,
+					focusedGroupId: validatedFocusedGroupId,
 				}),
 			])
 		}

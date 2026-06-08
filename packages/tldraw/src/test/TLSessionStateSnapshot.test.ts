@@ -1,6 +1,9 @@
 import {
+	TLPageId,
 	TLSessionStateSnapshot,
+	TLShapeId,
 	createSessionStateSnapshotSignal,
+	createShapeId,
 	extractSessionStateFromLegacySnapshot,
 	loadSessionStateSnapshotIntoStore,
 	react,
@@ -144,6 +147,79 @@ describe(loadSessionStateSnapshotIntoStore, () => {
 			isDebugMode: false,
 			isToolLocked: false,
 		})
+	})
+
+	it('falls back to existing page when currentPageId references a non-existent page', () => {
+		const currentPageId = editor.getCurrentPageId()
+		const snapshot = createSessionStateSnapshotSignal(editor.store).get()!
+		const tampered = JSON.parse(JSON.stringify(snapshot)) as TLSessionStateSnapshot
+		tampered.currentPageId = 'page:does_not_exist' as TLPageId
+
+		loadSessionStateSnapshotIntoStore(editor.store, tampered)
+
+		expect(editor.getCurrentPageId()).toBe(currentPageId)
+	})
+
+	it('filters out non-existent shapes from selectedShapeIds', () => {
+		const realId = createShapeId('real')
+		editor.createShape({ type: 'geo', id: realId })
+		editor.select(realId)
+
+		const snapshot = createSessionStateSnapshotSignal(editor.store).get()!
+		const tampered = JSON.parse(JSON.stringify(snapshot)) as TLSessionStateSnapshot
+		const pageState = tampered.pageStates!.find((ps) => ps.pageId === editor.getCurrentPageId())!
+		pageState.selectedShapeIds = [realId, 'shape:ghost' as TLShapeId]
+
+		loadSessionStateSnapshotIntoStore(editor.store, tampered)
+
+		expect(editor.getSelectedShapeIds()).toEqual([realId])
+	})
+
+	it('clears focusedGroupId when it references a non-existent shape', () => {
+		const snapshot = createSessionStateSnapshotSignal(editor.store).get()!
+		const tampered = JSON.parse(JSON.stringify(snapshot)) as TLSessionStateSnapshot
+		const pageState = tampered.pageStates!.find((ps) => ps.pageId === editor.getCurrentPageId())!
+		pageState.focusedGroupId = 'shape:ghost_group' as TLShapeId
+
+		loadSessionStateSnapshotIntoStore(editor.store, tampered)
+
+		expect(editor.getCurrentPageState().focusedGroupId).toBeNull()
+	})
+
+	it('handles multiple invalid references simultaneously', () => {
+		const survivorId = createShapeId('survivor')
+		editor.createShape({ type: 'geo', id: survivorId })
+
+		const currentPageId = editor.getCurrentPageId()
+		const snapshot = createSessionStateSnapshotSignal(editor.store).get()!
+		const tampered = JSON.parse(JSON.stringify(snapshot)) as TLSessionStateSnapshot
+
+		tampered.currentPageId = 'page:phantom' as TLPageId
+
+		const pageState = tampered.pageStates!.find((ps) => ps.pageId === currentPageId)!
+		pageState.selectedShapeIds = [
+			survivorId,
+			'shape:deleted_a' as TLShapeId,
+			'shape:deleted_b' as TLShapeId,
+		]
+		pageState.focusedGroupId = 'shape:deleted_group' as TLShapeId
+
+		loadSessionStateSnapshotIntoStore(editor.store, tampered)
+
+		expect(editor.getCurrentPageId()).toBe(currentPageId)
+		expect(editor.getSelectedShapeIds()).toEqual([survivorId])
+		expect(editor.getCurrentPageState().focusedGroupId).toBeNull()
+	})
+
+	it('results in empty selection when all selectedShapeIds are invalid', () => {
+		const snapshot = createSessionStateSnapshotSignal(editor.store).get()!
+		const tampered = JSON.parse(JSON.stringify(snapshot)) as TLSessionStateSnapshot
+		const pageState = tampered.pageStates!.find((ps) => ps.pageId === editor.getCurrentPageId())!
+		pageState.selectedShapeIds = ['shape:nope1' as TLShapeId, 'shape:nope2' as TLShapeId]
+
+		loadSessionStateSnapshotIntoStore(editor.store, tampered)
+
+		expect(editor.getSelectedShapeIds()).toEqual([])
 	})
 })
 
