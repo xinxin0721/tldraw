@@ -48,6 +48,15 @@ export const DEFAULT_MAX_IMAGE_DIMENSION = 5000
  */
 export const DEFAULT_MAX_ASSET_SIZE = 10 * 1024 * 1024
 
+function emitMaxShapes(editor: Editor) {
+	const page = editor.getPage(editor.getCurrentPageId())!
+	editor.emit('max-shapes', {
+		name: page.name,
+		pageId: editor.getCurrentPageId(),
+		count: editor.options.maxShapesPerPage,
+	})
+}
+
 /** @public */
 export interface TLExternalContentProps {
 	/**
@@ -384,6 +393,8 @@ export function defaultHandleExternalEmbedContent<T>(
 
 	if (editor.canCreateShape(shapePartial)) {
 		editor.createShape(shapePartial).select(id)
+	} else {
+		emitMaxShapes(editor)
 	}
 }
 
@@ -425,11 +436,26 @@ export async function defaultHandleExternalFileContent(
 		}
 		const assetInfo = await getAssetInfo(editor, sanitizedFile)
 		if (!assetInfo) continue
-		if (assetInfo.type === 'image') {
-			editor.createTemporaryAssetPreview(assetInfo.id, sanitizedFile)
-		}
 		assetPartials.push(assetInfo)
 		assetsToUpdate.push({ asset: assetInfo, file: sanitizedFile })
+	}
+
+	if (assetPartials.length === 0) return
+
+	// Check maxShapesPerPage before creating previews or starting uploads
+	if (
+		assetPartials.length + editor.getCurrentPageShapeIds().size >
+		editor.options.maxShapesPerPage
+	) {
+		emitMaxShapes(editor)
+		return
+	}
+
+	// Create temporary previews now that we know shapes can be created
+	for (const { asset, file } of assetsToUpdate) {
+		if (asset.type === 'image') {
+			editor.createTemporaryAssetPreview(asset.id, file)
+		}
 	}
 
 	Promise.allSettled(
@@ -706,6 +732,8 @@ export async function createShapesForAssets(
 		}
 	}
 
+	let created = false
+
 	editor.run(() => {
 		// Create any assets
 		const assetsToCreate = assets.filter((asset) => !editor.getAsset(asset.id))
@@ -721,11 +749,14 @@ export async function createShapesForAssets(
 
 				// Re-position shapes so that the center of the group is at the provided point
 				centerSelectionAroundPoint(editor, position)
+				created = true
+			} else {
+				emitMaxShapes(editor)
 			}
 		})
 	})
 
-	return partials.map((p) => p.id)
+	return created ? partials.map((p) => p.id) : []
 }
 
 /**

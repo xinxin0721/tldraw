@@ -166,6 +166,12 @@ export async function createBookmarkFromUrl(
 		}
 
 		editor.run(() => {
+			if (!editor.canCreateShapes([shapePartial])) {
+				// Let createShapes handle the alert; skip asset creation to avoid orphans
+				editor.createShapes([shapePartial])
+				return
+			}
+
 			// Create the asset if we have one
 			if (asset) {
 				editor.createAssets([asset])

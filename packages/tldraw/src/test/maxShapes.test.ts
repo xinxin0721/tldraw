@@ -1,5 +1,9 @@
-import { createShapeId } from '@tldraw/editor'
+import { AssetRecordType, PageRecordType, createShapeId } from '@tldraw/editor'
 import { vi } from 'vitest'
+import {
+	createShapesForAssets,
+	defaultHandleExternalEmbedContent,
+} from '../lib/defaultExternalContentHandlers'
 import { TestEditor } from './TestEditor'
 
 let editor: TestEditor
@@ -337,5 +341,236 @@ describe('Maximum shapes behavior', () => {
 				expect(editor.getShape(shape.id)).toBeDefined()
 			})
 		})
+	})
+})
+
+function fillToLimit(editor: TestEditor, count = 5) {
+	const shapes = Array.from({ length: count }, (_, i) => ({
+		id: createShapeId(`fill-${i}`),
+		type: 'geo' as const,
+		x: i * 50,
+		y: 0,
+		props: { w: 40, h: 40 },
+	}))
+	editor.createShapes(shapes)
+}
+
+describe('duplicateShapes max shapes enforcement', () => {
+	it('should not duplicate when limit would be exceeded', () => {
+		fillToLimit(editor, 5)
+		const maxShapesHandler = vi.fn()
+		editor.addListener('max-shapes', maxShapesHandler)
+
+		editor.select(createShapeId('fill-0'))
+		editor.duplicateShapes([createShapeId('fill-0')])
+
+		expect(editor.getCurrentPageShapeIds().size).toBe(5)
+		expect(maxShapesHandler).toHaveBeenCalled()
+	})
+
+	it('should not duplicate any shapes when partial duplication would exceed limit', () => {
+		fillToLimit(editor, 4)
+		const maxShapesHandler = vi.fn()
+		editor.addListener('max-shapes', maxShapesHandler)
+
+		// Try to duplicate 2 shapes when only 1 slot is available
+		editor.select(createShapeId('fill-0'), createShapeId('fill-1'))
+		editor.duplicateShapes([createShapeId('fill-0'), createShapeId('fill-1')])
+
+		// All-or-nothing: no shapes should be duplicated
+		expect(editor.getCurrentPageShapeIds().size).toBe(4)
+		expect(maxShapesHandler).toHaveBeenCalled()
+	})
+
+	it('should duplicate normally when under the limit', () => {
+		fillToLimit(editor, 3)
+		const maxShapesHandler = vi.fn()
+		editor.addListener('max-shapes', maxShapesHandler)
+
+		editor.duplicateShapes([createShapeId('fill-0')])
+
+		expect(editor.getCurrentPageShapeIds().size).toBe(4)
+		expect(maxShapesHandler).not.toHaveBeenCalled()
+	})
+})
+
+describe('putContentOntoCurrentPage max shapes enforcement', () => {
+	it('should not paste when content would exceed limit', () => {
+		fillToLimit(editor, 3)
+		const content = editor.getContentFromCurrentPage(Array.from(editor.getCurrentPageShapeIds()))!
+
+		// Fill the rest
+		editor.createShapes([
+			{ id: createShapeId('extra-0'), type: 'geo', x: 500, y: 0, props: { w: 40, h: 40 } },
+			{ id: createShapeId('extra-1'), type: 'geo', x: 550, y: 0, props: { w: 40, h: 40 } },
+		])
+		expect(editor.getCurrentPageShapeIds().size).toBe(5)
+
+		const maxShapesHandler = vi.fn()
+		editor.addListener('max-shapes', maxShapesHandler)
+
+		// Try to paste 3 shapes when page is full
+		editor.putContentOntoCurrentPage(content)
+
+		expect(editor.getCurrentPageShapeIds().size).toBe(5)
+		expect(maxShapesHandler).toHaveBeenCalled()
+	})
+
+	it('should paste normally when under the limit', () => {
+		fillToLimit(editor, 2)
+		const content = editor.getContentFromCurrentPage(Array.from(editor.getCurrentPageShapeIds()))!
+
+		const maxShapesHandler = vi.fn()
+		editor.addListener('max-shapes', maxShapesHandler)
+
+		editor.putContentOntoCurrentPage(content)
+
+		// 2 original + 2 pasted = 4
+		expect(editor.getCurrentPageShapeIds().size).toBe(4)
+		expect(maxShapesHandler).not.toHaveBeenCalled()
+	})
+})
+
+describe('moveShapesToPage max shapes enforcement', () => {
+	it('should not move shapes when target page would exceed limit', () => {
+		const page2Id = PageRecordType.createId('page2')
+		editor.createPage({ name: 'Page 2', id: page2Id })
+
+		// Fill page 2 to the limit
+		editor.setCurrentPage(page2Id)
+		fillToLimit(editor, 5)
+		expect(editor.getCurrentPageShapeIds().size).toBe(5)
+
+		// Go back to page 1 and create shapes to move
+		const page1Id = editor.getPages()[0].id
+		editor.setCurrentPage(page1Id)
+		editor.createShapes([
+			{ id: createShapeId('move-me'), type: 'geo', x: 0, y: 0, props: { w: 40, h: 40 } },
+		])
+
+		const maxShapesHandler = vi.fn()
+		editor.addListener('max-shapes', maxShapesHandler)
+
+		editor.moveShapesToPage([createShapeId('move-me')], page2Id)
+
+		// Shape should remain on page 1
+		expect(editor.getCurrentPageId()).toBe(page1Id)
+		expect(editor.getCurrentPageShapeIds().size).toBe(1)
+		expect(maxShapesHandler).toHaveBeenCalled()
+	})
+
+	it('should move shapes normally when target page has room', () => {
+		const page2Id = PageRecordType.createId('page2')
+		editor.createPage({ name: 'Page 2', id: page2Id })
+
+		const _page1Id = editor.getPages()[0].id
+		editor.createShapes([
+			{ id: createShapeId('move-me'), type: 'geo', x: 0, y: 0, props: { w: 40, h: 40 } },
+		])
+
+		const maxShapesHandler = vi.fn()
+		editor.addListener('max-shapes', maxShapesHandler)
+
+		editor.moveShapesToPage([createShapeId('move-me')], page2Id)
+
+		expect(editor.getCurrentPageId()).toBe(page2Id)
+		expect(editor.getCurrentPageShapeIds().size).toBe(1)
+		expect(maxShapesHandler).not.toHaveBeenCalled()
+	})
+})
+
+describe('createShapesForAssets max shapes enforcement', () => {
+	function makeImageAsset(id: string) {
+		return {
+			id: AssetRecordType.createId(id),
+			typeName: 'asset' as const,
+			type: 'image' as const,
+			props: {
+				w: 100,
+				h: 100,
+				mimeType: 'image/png',
+				src: 'data:image/png;base64,',
+				name: `${id}.png`,
+				isAnimated: false,
+			},
+			meta: {},
+		}
+	}
+
+	it('should emit max-shapes and return empty array when limit would be exceeded', async () => {
+		fillToLimit(editor, 5)
+		const maxShapesHandler = vi.fn()
+		editor.addListener('max-shapes', maxShapesHandler)
+
+		const asset = makeImageAsset('test-asset')
+		const result = await createShapesForAssets(editor, [asset], { x: 0, y: 0 })
+
+		expect(result).toEqual([])
+		expect(editor.getCurrentPageShapeIds().size).toBe(5)
+		expect(editor.getAsset(asset.id)).toBeUndefined()
+		expect(maxShapesHandler).toHaveBeenCalled()
+	})
+
+	it('should not create assets when shapes cannot be created', async () => {
+		fillToLimit(editor, 4)
+		const maxShapesHandler = vi.fn()
+		editor.addListener('max-shapes', maxShapesHandler)
+
+		// Try to create 2 shapes when only 1 slot is available
+		const assets = [makeImageAsset('a1'), makeImageAsset('a2')]
+		const result = await createShapesForAssets(editor, assets, { x: 0, y: 0 })
+
+		expect(result).toEqual([])
+		expect(editor.getCurrentPageShapeIds().size).toBe(4)
+		// No assets should have been created
+		expect(editor.getAsset(assets[0].id)).toBeUndefined()
+		expect(editor.getAsset(assets[1].id)).toBeUndefined()
+		expect(maxShapesHandler).toHaveBeenCalled()
+	})
+
+	it('should create shapes and assets normally when under the limit', async () => {
+		fillToLimit(editor, 3)
+		const maxShapesHandler = vi.fn()
+		editor.addListener('max-shapes', maxShapesHandler)
+
+		const asset = makeImageAsset('ok-asset')
+		const result = await createShapesForAssets(editor, [asset], { x: 0, y: 0 })
+
+		expect(result.length).toBe(1)
+		expect(editor.getCurrentPageShapeIds().size).toBe(4)
+		expect(editor.getAsset(asset.id)).toBeDefined()
+		expect(maxShapesHandler).not.toHaveBeenCalled()
+	})
+})
+
+describe('defaultHandleExternalEmbedContent max shapes enforcement', () => {
+	it('should emit max-shapes when embed would exceed limit', () => {
+		fillToLimit(editor, 5)
+		const maxShapesHandler = vi.fn()
+		editor.addListener('max-shapes', maxShapesHandler)
+
+		defaultHandleExternalEmbedContent(editor, {
+			url: 'https://www.youtube.com/watch?v=test',
+			embed: { width: 400, height: 300 },
+			point: { x: 0, y: 0 },
+		})
+
+		expect(editor.getCurrentPageShapeIds().size).toBe(5)
+		expect(maxShapesHandler).toHaveBeenCalled()
+	})
+
+	it('should create embed shape normally when under the limit', () => {
+		fillToLimit(editor, 4)
+		const maxShapesHandler = vi.fn()
+		editor.addListener('max-shapes', maxShapesHandler)
+
+		defaultHandleExternalEmbedContent(editor, {
+			url: 'https://www.youtube.com/watch?v=test',
+			embed: { width: 400, height: 300 },
+			point: { x: 0, y: 0 },
+		})
+
+		expect(editor.getCurrentPageShapeIds().size).toBe(5)
+		expect(maxShapesHandler).not.toHaveBeenCalled()
 	})
 })
