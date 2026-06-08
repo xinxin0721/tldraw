@@ -10061,13 +10061,19 @@ export class Editor extends EventEmitter<TLEventMap> {
 			if (isPageId(pasteParentId)) {
 				const currentRootShapes = compact(rootShapes.map((s) => this.getShape(s.id)))
 				// Don't reparent into source shapes (prevents a duplicate frame
-				// from being swallowed by its original), and require the shape's
-				// center to be inside the parent (filters out edge-only overlaps)
+				// from being swallowed by its original) or into other pasted shapes
+				// (preserves the source hierarchy, e.g. a page-level arrow should
+				// not be swallowed by a pasted frame). Require the shape's center
+				// to be inside the parent (filters out edge-only overlaps).
+				const pastedOrSourceIds = new Set([
+					...shapeIdMap.keys(),
+					...newShapes.map((s) => s.id),
+				])
 				const { reparenting } = getDroppedShapesToNewParents(
 					this,
 					currentRootShapes,
 					(shape, parent) => {
-						if (shapeIdMap.has(parent.id)) return false
+						if (pastedOrSourceIds.has(parent.id)) return false
 						const shapeBounds = this.getShapePageBounds(shape)
 						const parentBounds = this.getShapePageBounds(parent)
 						if (!shapeBounds || !parentBounds) return false
