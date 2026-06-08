@@ -355,3 +355,45 @@ describe('When duplicating shapes after cloning', () => {
 		expect(duplicateProps).toBe(null)
 	})
 })
+
+describe('When in readonly mode', () => {
+	it('does not duplicate shapes', () => {
+		editor.createShape({ id: ids.box1, type: 'geo', x: 0, y: 0, props: { w: 100, h: 100 } })
+		const shapeCount = editor.getCurrentPageShapes().length
+		editor.updateInstanceState({ isReadonly: true })
+
+		editor.duplicateShapes([ids.box1])
+
+		expect(editor.getCurrentPageShapes().length).toBe(shapeCount)
+	})
+
+	it('does not create bindings when duplicating', () => {
+		editor
+			.createShapes([
+				{ id: ids.box1, type: 'geo', x: 100, y: 100, props: { w: 100, h: 100 } },
+				{ id: ids.box2, type: 'geo', x: 300, y: 300, props: { w: 100, h: 100 } },
+				{ id: ids.arrow1, type: 'arrow', x: 150, y: 150 },
+			])
+			.createBindings([
+				{
+					fromId: ids.arrow1,
+					toId: ids.box1,
+					type: 'arrow',
+					props: {
+						terminal: 'start',
+						normalizedAnchor: { x: 0.5, y: 0.5 },
+						isExact: false,
+						isPrecise: false,
+					},
+				},
+			])
+
+		const shapeCount = editor.getCurrentPageShapes().length
+		editor.updateInstanceState({ isReadonly: true })
+
+		editor.select(ids.box1, ids.box2, ids.arrow1)
+		editor.duplicateShapes(editor.getSelectedShapeIds())
+
+		expect(editor.getCurrentPageShapes().length).toBe(shapeCount)
+	})
+})

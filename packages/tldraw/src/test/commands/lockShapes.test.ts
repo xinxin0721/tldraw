@@ -361,3 +361,48 @@ describe('When the selectLockedShapes option is enabled', () => {
 		expect(lockEditor.getShape(ids.lockedShapeA)).not.toBeUndefined()
 	})
 })
+
+describe('Readonly mode', () => {
+	it('does not duplicate shapes in readonly mode', () => {
+		const shapeCount = editor.getCurrentPageShapes().length
+		editor.updateInstanceState({ isReadonly: true })
+
+		editor.duplicateShapes([ids.unlockedShapeA])
+
+		expect(editor.getCurrentPageShapes().length).toBe(shapeCount)
+	})
+
+	it('does not create bindings in readonly mode', () => {
+		editor.updateInstanceState({ isReadonly: true })
+
+		editor.createBindings([
+			{
+				fromId: ids.unlockedShapeA,
+				toId: ids.unlockedShapeB,
+				type: 'arrow',
+				props: {
+					terminal: 'start',
+					normalizedAnchor: { x: 0.5, y: 0.5 },
+					isExact: false,
+					isPrecise: false,
+				},
+			},
+		])
+
+		expect(editor.getBindingsFromShape(ids.unlockedShapeA, 'arrow').length).toBe(0)
+	})
+
+	it('readonly takes precedence over ignoreShapeLock for duplicateShapes', () => {
+		editor.updateInstanceState({ isReadonly: true })
+		const shapeCount = editor.getCurrentPageShapes().length
+
+		editor.run(
+			() => {
+				editor.duplicateShapes([ids.unlockedShapeA])
+			},
+			{ ignoreShapeLock: true }
+		)
+
+		expect(editor.getCurrentPageShapes().length).toBe(shapeCount)
+	})
+})

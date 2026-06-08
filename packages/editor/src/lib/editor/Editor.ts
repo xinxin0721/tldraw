@@ -6703,6 +6703,8 @@ export class Editor extends EventEmitter<TLEventMap> {
 	 * binding, but the `type`, `toId`, and `fromId` must all be provided.
 	 */
 	createBindings<B extends TLBinding = TLBinding>(partials: TLBindingCreate<B>[]) {
+		if (this.getIsReadonly()) return this
+
 		const bindings: TLBinding[] = []
 		for (const partial of partials) {
 			const fromShape = this.getShape(partial.fromId)
@@ -6952,6 +6954,8 @@ export class Editor extends EventEmitter<TLEventMap> {
 	 * @public
 	 */
 	duplicateShapes(shapes: TLShapeId[] | TLShape[], offset?: VecLike): this {
+		if (this.getIsReadonly()) return this
+
 		this.run(() => {
 			const _ids =
 				typeof shapes[0] === 'string'
@@ -7088,13 +7092,16 @@ export class Editor extends EventEmitter<TLEventMap> {
 	 * @public
 	 */
 	moveShapesToPage(shapes: TLShapeId[] | TLShape[], pageId: TLPageId): this {
-		const ids =
+		const _ids =
 			typeof shapes[0] === 'string'
 				? (shapes as TLShapeId[])
 				: (shapes as TLShape[]).map((s) => s.id)
 
-		if (ids.length === 0) return this
+		if (_ids.length === 0) return this
 		if (this.getIsReadonly()) return this
+
+		const ids = this._shouldIgnoreShapeLock ? _ids : this._getUnlockedShapeIds(_ids)
+		if (ids.length === 0) return this
 
 		const currentPageId = this.getCurrentPageId()
 

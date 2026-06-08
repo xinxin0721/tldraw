@@ -253,3 +253,52 @@ describe('arrows', () => {
 		expect(editor.getViewportPageCenter()).toMatchObject(selectionPageBounds!.center)
 	})
 })
+
+describe('When shapes are locked', () => {
+	it('does not move locked shapes to another page', () => {
+		editor.updateShapes([{ id: ids.box1, type: 'geo', isLocked: true }])
+
+		editor.moveShapesToPage([ids.box1, ids.ellipse1], ids.page2)
+
+		// Should move to page2 (for unlocked ellipse1)
+		expect(editor.getCurrentPageId()).toBe(ids.page2)
+		expect(editor.getShape(ids.ellipse1)!.parentId).toBe(ids.page2)
+
+		// box1 should remain on page1, not be cloned to page2
+		editor.setCurrentPage(ids.page1)
+		expect(editor.getShape(ids.box1)).toBeDefined()
+		expect(editor.getShape(ids.box1)!.isLocked).toBe(true)
+
+		editor.setCurrentPage(ids.page2)
+		const page2Shapes = editor.getCurrentPageShapes()
+		expect(page2Shapes.every((s) => s.id !== ids.box1)).toBe(true)
+	})
+
+	it('does nothing when all shapes are locked', () => {
+		editor.updateShapes([
+			{ id: ids.box1, type: 'geo', isLocked: true },
+			{ id: ids.ellipse1, type: 'geo', isLocked: true },
+		])
+		const currentPage = editor.getCurrentPageId()
+
+		editor.moveShapesToPage([ids.box1, ids.ellipse1], ids.page2)
+
+		// Should stay on current page since no shapes can be moved
+		expect(editor.getCurrentPageId()).toBe(currentPage)
+	})
+
+	it('moves locked shapes when ignoreShapeLock is set', () => {
+		editor.updateShapes([{ id: ids.box1, type: 'geo', isLocked: true }])
+
+		editor.run(
+			() => {
+				editor.moveShapesToPage([ids.box1], ids.page2)
+			},
+			{ ignoreShapeLock: true }
+		)
+
+		expect(editor.getCurrentPageId()).toBe(ids.page2)
+		const page2Shapes = editor.getCurrentPageShapes()
+		expect(page2Shapes.some((s) => s.id === ids.box1)).toBe(true)
+	})
+})
