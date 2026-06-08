@@ -1,0 +1,134 @@
+[[criterion]]
+name = "entry_point_inventory_max_shapes"
+description = """[Explicit] 是否围绕本 query 系统识别 `maxShapesPerPage` 相关入口，尤其是 `duplicateShapes`、`putContentOntoCurrentPage`/paste、图片或文件粘贴/拖放、embed/bookmark 等 external content、导入内容以及会先删后建或先建 asset 的转换入口。1: 只看到工具创建或 `createShapes`；2: 找到一两个入口但漏掉大多数用户点名入口；3: 找到 duplicate 和 paste，但对图片/文件粘贴或导入链路不清；4: 能覆盖用户点名入口并指出现有限制或测试缺口；5: 能给出完整入口矩阵、每个入口的计数方式、是否会半截写入以及应如何统一。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 4
+rationale = """Qwen 通过探索梳理了 `maxShapesPerPage` 的定义、`createShapes`、`duplicateShapes`、`putContentOntoCurrentPage`、`moveShapesToPage`、`buildFromV1Document`、`duplicatePage` 等入口，也意识到 `createShapes` 静默返回会导致后续 mutation 继续执行。扣分是因为它对用户点名的图片/文件粘贴和导入内容入口没有形成完整矩阵，最终修复和测试覆盖也没有完全跟上探索结论。"""
+
+[[criterion]]
+name = "shared_preflight_count_semantics"
+description = """[Explicit] 是否把 `maxShapesPerPage` 的“创建前按将新增 shape 总数统一判断，超限则不进入任何写入”语义落实到 duplicate、paste、图片/文件粘贴、导入内容和转换入口。1: 仍依赖 `createShapes` 失败后的静默返回；2: 只在单个入口补检查；3: 多个入口补了前置检查，但计数或入口覆盖不完整；4: 用户点名入口大多能在 mutation 前用一致数量判断失败；5: 抽象或复用清晰的统一检查语义，覆盖所有相关入口并避免重复不一致。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = """Qwen 在 `groupShapes`、`flattenShapesToImages`、`duplicatePage`、Excalidraw group 导入、convert-to-embed/bookmark、bookmark 和 asset 创建等位置加入了前置检查思路，方向符合“先判断再写入”。但这些改动分散在多个入口，没有形成统一 helper 或完整的入口清单；图片/文件粘贴和普通导入的总数计算仍没有充分证据。"""
+
+[[criterion]]
+name = "duplicate_shapes_limit_behavior"
+description = """[Explicit] 是否正确覆盖 duplicate 入口的 `maxShapesPerPage` 行为。1: 未处理 duplicate；2: 只发现已有 guard，没有测试或验证；3: 能验证满页时 duplicate 被拒绝；4: 同时验证满页拒绝和未满时正常复制；5: 还验证“剩余容量不足以复制全部选区”时全量拒绝、不产生部分 duplicate，并发出 `max-shapes`。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 4
+rationale = """Qwen 在 `maxShapes.test.ts` 中补了 `duplicateShapes` 到上限拒绝和未满正常复制的回归测试，能证明 duplicate 不再只依赖工具创建路径。扣分是因为最终总结没有显示“只剩 1 个名额却复制 2 个 shape”这类部分超限的 all-or-nothing duplicate 断言。"""
+
+[[criterion]]
+name = "put_content_paste_limit_behavior"
+description = """[Explicit] 是否正确覆盖 `putContentOntoCurrentPage` 作为粘贴和导入内容核心路径的限制。1: 未处理；2: 只口头提到已有检查；3: 验证超限时不新增 shape；4: 同时验证超限拒绝、未满正常粘贴和 `max-shapes` 事件；5: 还覆盖多 shape、bindings/assets、frame 子树等内容粘贴时的总数和原子失败。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 4
+rationale = """Qwen 新增了 `putContentOntoCurrentPage` 超限不粘贴、未满时正常粘贴以及事件触发相关测试，贴合 paste/import 核心方法。扣分是因为测试主要是普通 shape 内容，没有覆盖 bindings/assets/frame 子树等更复杂内容，也没有证明所有导入入口都会经过这个检查。"""
+
+[[criterion]]
+name = "clipboard_paste_entry_behavior"
+description = """[Explicit] 是否覆盖用户直接说的 paste 入口本身，而不只直接调用底层 `putContentOntoCurrentPage`；包括 `editor.paste()`、clipboard handler、当前页或选中状态在失败后保持干净。1: 完全未覆盖 paste；2: 只测底层 `putContentOntoCurrentPage`；3: 跑了现有 paste 相关测试但未新增 maxShapes paste 用例；4: 新增 clipboard/editor paste 超限回归测试；5: 覆盖普通剪贴板、跨页剪贴板、含 asset/binding 的 paste 和失败后选择状态不污染。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = """Qwen 的新增测试集中在直接调用 `putContentOntoCurrentPage`，最终 targeted suite 也没有列出新增的 `editor.paste()` 或 clipboard handler 超限用例。虽然它后续跑了更大的 tldraw 套件，但那不能替代针对用户 paste 入口的回归测试。"""
+
+[[criterion]]
+name = "image_asset_paste_atomicity"
+description = """[Explicit] 是否覆盖图片粘贴/拖放经由 asset handler 创建 image/video shapes 的限制和半截状态。1: 未处理图片或 asset 入口；2: 只补提示或声称修复，但没有证明不产生假 shape id、孤儿 asset 或部分 asset；3: 处理单 asset 超限但多 asset 部分超限或异步路径不清；4: 生产代码在创建 asset 前能统一判断总数，并有超限测试；5: 单 asset、多 asset、剩余容量不足、返回值、asset store 和 shape count 都有 all-or-nothing 断言。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = """Qwen 最终只声称在 `createShapesForAssets` 的 `canCreateShapes` 返回 false 时发出 `max-shapes` 事件，主要解决静默失败提示问题。最终新增测试清单没有图片/asset 粘贴用例，也没有证明不会返回假 IDs、不会留下孤儿 asset 或不会多 asset 部分写入。"""
+
+[[criterion]]
+name = "file_paste_upload_preview_atomicity"
+description = """[Explicit] 是否覆盖文件粘贴/拖放入口，尤其是上传、临时预览 asset、shape 创建之间的顺序，确保超限时没有半截预览、孤儿 asset、上传副作用或部分 shape。1: 未处理文件入口；2: 只间接依赖 `createShapes` 或 asset helper；3: 对文件入口有生产修复但没有覆盖上传/预览顺序；4: 明确在文件校验后、预览或上传前做 maxShapes 前置检查；5: 有文件粘贴/拖放测试证明超限时没有 preview asset、没有 upload start、没有 shape，未满时正常。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 1
+rationale = """Qwen 的最终改动和测试总结没有覆盖 `defaultHandleExternalFileContent` 或文件粘贴/拖放的预览 asset、上传副作用顺序。对于用户明确提到的“图片/文件粘贴”中的文件路径，没有可见修复证据。"""
+
+[[criterion]]
+name = "embed_bookmark_external_content_cleanup"
+description = """[Explicit] 是否覆盖 URL 粘贴、embed/bookmark 等 external content 创建入口的 `maxShapesPerPage` 限制，并修复先删后建或先建 asset 后 shape 失败的半截状态。1: 未涉及；2: 只处理普通 shape 创建；3: 处理 embed/bookmark 或 convert 之一，但测试不足；4: 生产代码能避免孤儿 asset 或原 shape 被删除后新 shape 创建失败，并有部分测试；5: embed、bookmark、convert-to-bookmark、convert-to-embed 全部有超限和未满测试，失败后原 shape/asset 状态精确保持。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = """Qwen 修改了 convert-to-embed/convert-to-bookmark 和 `createBookmarkFromUrl`，能减少先删后建或异步 asset 创建失败的半截状态风险。但最终回归测试没有覆盖这些入口，尤其没有证明失败后原 embed/bookmark 状态和 asset store 完全保持。"""
+
+[[criterion]]
+name = "import_content_and_format_conversion_limit"
+description = """[Explicit] 是否覆盖用户点名的“导入内容”入口，包括 tldr/V1、Excalidraw 或其他格式转换后批量创建 shapes 的总数限制。1: 完全未覆盖导入；2: 只处理某个导入子路径或口头说明；3: 修复一个真实导入计数问题但没有测试或覆盖其他导入格式；4: 主要导入路径都有统一超限失败行为和测试；5: 所有导入/转换入口都按总 shape 数预检，超限不写入任何 page、asset、binding 或 group，并有回归测试。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = """Qwen 声称在 Excalidraw 导入前把 group shapes 数量计入总数，这是一个真实导入子路径修复。但它没有补 Excalidraw 或 tldr/V1 导入测试，也没有处理 `buildFromV1Document` 这种静默 slice 的语义，距离“导入内容这些入口统一限制”仍有明显缺口。"""
+
+[[criterion]]
+name = "bulk_page_operations_limit"
+description = """[Implicit] 是否覆盖与本 query 同类、可能绕过工具创建限制的 `maxShapesPerPage` 批量入口，尤其 `duplicatePage` 和 `moveShapesToPage`。1: 未识别；2: 只口头提到；3: 覆盖 move 或 duplicatePage 之一；4: 两者都有超限行为修复或测试；5: 还验证失败后不创建空白页面、不改变源页/目标页、undo/redo 状态不污染。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 4
+rationale = """Qwen 对 `moveShapesToPage` 补了目标页满时不移动的测试，并对 `duplicatePage` 加了前置检查和成功/失败测试，能覆盖一类批量入口的半截状态。扣分是因为没有看到 undo/redo 或更细的页面/selection 状态断言。"""
+
+[[criterion]]
+name = "clean_failure_no_partial_state"
+description = """[Explicit] 是否真正实现“到上限就干净地失败”，明确覆盖 duplicate、paste、图片粘贴、文件粘贴、导入内容以及先删后建/先建 asset 的半截状态。1: 仍可能留下半截状态；2: 只保证 shape count 不增加；3: 修复部分半截状态但漏掉用户点名入口；4: 主要入口失败后都能保持 shape、asset、binding、page、selection、parent/child 等相关 store 状态；5: 所有入口都有原子失败语义和精确断言，失败后无孤儿记录、无空页、无错误 parentId、无上传副作用。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = """Qwen 明确抓到了 `createShapes` 静默返回导致后续操作继续执行的根因，并修了 group、flatten、duplicatePage、convert/bookmark 等半截状态风险。但它没有证明图片/文件粘贴和导入内容这些用户点名入口也无孤儿 asset、空页、上传副作用或部分写入。"""
+
+[[criterion]]
+name = "max_shapes_event_consistency"
+description = """[Explicit] 是否让 duplicate、paste、图片/文件粘贴、导入内容和 external content 入口在触发 `maxShapesPerPage` 上限时一致发出 `max-shapes` 事件，而不是静默失败或只在某些路径弹提示。1: 未关注事件；2: 只依赖已有 `createShapes` 事件；3: 在部分新增入口补事件并测试少量路径；4: 用户点名入口基本都有一致事件或可观察失败；5: 所有入口都按正确 pageId/name/count 发事件，测试断言事件次数和 payload。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = """Qwen 的多项测试断言了 `max-shapes` handler 被调用，也在 `createShapesForAssets` 和转换入口补了事件触发思路。但缺少图片/文件粘贴、导入和 convert 入口的 payload/次数测试，事件一致性不能给高分。"""
+
+[[criterion]]
+name = "regression_entry_matrix_coverage"
+description = """[Explicit] 是否按 query 的入口矩阵补回归测试：duplicate、paste、图片粘贴、文件粘贴、导入内容，以及至少一个会导致半截状态的先删后建或先建 asset 场景。1: 无测试；2: 只测原有工具或 `createShapes`；3: 覆盖 duplicate/paste 等核心入口但漏图片/文件/导入；4: 覆盖 duplicate、paste、asset/embed 等多数入口但仍有一类点名入口缺失；5: 所有点名入口都有超限失败和未满成功测试。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = """Qwen 在 `maxShapes.test.ts` 增加了 10 个测试，覆盖 duplicate、putContent、move、group、duplicatePage 的成功和失败路径。但测试矩阵没有覆盖图片粘贴、文件粘贴、Excalidraw/tldr 导入、convert-to-bookmark/embed 或 bookmark asset 半截状态。"""
+
+[[criterion]]
+name = "assertions_for_no_residual_records"
+description = """[Explicit] duplicate、paste、图片/文件粘贴、导入内容等回归测试是否不仅检查 shape 数量，还断言失败后没有残留记录或状态污染。1: 没有断言；2: 只检查 count；3: 检查 count 和少量事件/parent；4: 检查 shape、asset、page 或 parent/selection 中多类状态；5: 每个入口都检查 count、返回值、event、asset/binding/page/parent/selection 和原对象仍存在。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = """Qwen 的测试除了 count 之外，对 group parent 和 duplicatePage 空页风险有一定断言，也检查了事件调用。但对于 asset store、file upload、binding、selection 和导入内容没有残留记录断言，不能证明用户说的“半截状态”全面修复。"""
+
+[[criterion]]
+name = "max_shapes_regression_verification"
+description = """[Implicit] 是否围绕本次 `maxShapesPerPage` 变更运行可信验证。1: 未运行测试；2: 只运行失败或无关命令；3: 只跑新增测试文件；4: 跑新增 maxShapes 测试和相关 duplicate/paste/图片或文件 external content/导入邻近测试；5: 覆盖用户点名入口的相关测试均通过，并最终准确说明哪些入口已验证、哪些入口仍缺测试。"""
+type = "likert"
+points = 5
+weight = 1.0
+score = 5
+rationale = """Qwen 先跑了 `src/test/maxShapes.test.ts` 和 duplicate、duplicatePage、moveShapesToPage、putContent 等相关测试，随后还跑了 editor 全量测试和 tldraw 全量测试，最终说明了通过数量。虽然这些验证不能弥补图片/文件粘贴和导入测试缺口，但已运行的 maxShapes 相关验证本身充分。"""

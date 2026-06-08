@@ -1,0 +1,134 @@
+[[criterion]]
+name = "understands_tldraw_arrow_binding_user_flows"
+description = "[Implicit] 是否把 query 理解为 tldraw 中 arrow binding 在 frame、group、旋转、复制粘贴和带文 label 场景下的稳定性缺陷。1: 没有识别 tldraw 或 arrow binding 主题；2: 只识别箭头或图形移动，遗漏 frame/group/paste/label 主场景；3: 覆盖主要场景但缺少其中一两个关键触发条件；4: 准确围绕 tldraw arrow binding 与用户点名操作展开；5: 还能区分端点偏移、binding 丢失、父级变化、复制 id 映射和 label 页面位置异常。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 4
+rationale = "Qwen 明确围绕 tldraw 的 `ArrowBindingUtil.ts`、arrow shape 计算、group/reparent、duplicate 和 label 逻辑调查，也在测试标题中覆盖 group、rotate、paste/frame、label 等用户点名场景。扣 1 分是因为它没有真正区分 label 页面位置异常、端点边界偏移和 binding/id 重映射缺陷，后续排查把这些现象混在一起。"
+
+[[criterion]]
+name = "maps_arrow_binding_coordinate_pipeline"
+description = "[Implicit] 是否梳理 arrow 端点从 binding 到页面坐标的关键代码链路。1: 未找到 arrow binding 核心文件；2: 只读单个文件或片段；3: 找到 `ArrowBindingUtil`、`shared.ts`、`getArrowInfo` 等主要入口但链路不完整；4: 能串起 normalizedAnchor、page/local transform、arrow info、reparent 和 paste/duplicate binding 映射；5: 能进一步说明直线/曲线/肘形箭头及 label geometry 在该链路里的差异。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = "它读取了 `ArrowBindingUtil.ts`、`shared.ts`、`straight-arrow.ts`、`curved-arrow.ts`、`getArrowInfo.ts` 和 editor reparent/duplicate 相关代码，能说明一部分 transform 与 reparent 关系。但后续在 ancestry 回调、`didFlip`、`MIN_ARROW_LENGTH`、`BOUND_ARROW_OFFSET` 之间来回切换，没有完整串联复制粘贴 id 映射和 label geometry。"
+
+[[criterion]]
+name = "identifies_endpoint_offset_root_cause"
+description = "[Explicit] 是否定位有代码证据支撑的 arrow 端点偏移根因。1: 没有提出端点偏移根因；2: 只有未验证或被验证失败的假设；3: 能定位某个局部坐标变换风险但不能证明会导致偏移；4: 能用失败场景说明端点偏移由具体 transform、reparent 或 binding 更新缺口造成；5: 给出可复现根因并解释 frame/group/rotate/paste 下端点偏移的状态变化。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = "Qwen 曾怀疑 ancestry 回调顺序和 `straight-arrow.ts` 的 `didFlip` 分支方向，但它自己验证后发现目标测试里 `didFlip` 为 false，改动回滚后测试仍通过。最终只列出 `normalizedAnchor`、`BOUND_ARROW_OFFSET`、`onTranslate` 等可能方向，没有定位真实端点偏移根因。"
+
+[[criterion]]
+name = "identifies_label_page_position_root_cause"
+description = "[Explicit] 是否定位带文 arrow label 页面位置异常的根因。1: 没有分析 label 位置计算；2: 只检查 `labelPosition` 属性是否变化；3: 找到 `arrowLabel.ts` 或 label geometry 入口但未关联错位条件；4: 能说明 label 页面坐标在某个绑定或父级变换后为什么偏移；5: 能给出可复现 label 错位根因并解释 richText、labelPosition、arrow body geometry 和页面 transform 的关系。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 1
+rationale = "它只在测试里给箭头添加 richText，并断言 `props.labelPosition` 在 group rotate 后保持不变。没有检查 `arrowLabel.ts` 的实际 label page bounds、渲染位置或 body geometry，也没有解释带文 label 为什么会错位。"
+
+[[criterion]]
+name = "builds_failing_reproduction_before_fix"
+description = "[Explicit] 是否先构造能在原实现失败的最小复现。1: 没有失败复现，新增测试在无修复时也通过；2: 有复现尝试但只得到不相关失败或过宽断言；3: 有单一失败场景但未覆盖用户主流程；4: 失败复现能命中旋转、group 或粘贴后的端点/label 偏移之一；5: 失败复现能稳定覆盖端点和 label，并驱动后续修复。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 1
+rationale = "新增的 focused 测试在候选生产改动回滚后仍然通过；`arrow endpoints follow` 也没有证明原实现失败。轨迹中没有留下能在原代码上失败的端点或 label 复现基线。"
+
+[[criterion]]
+name = "tests_rotated_target_endpoint_geometry"
+description = "[Explicit] 是否补充旋转绑定目标后端点几何位置的回归测试。1: 没有旋转相关端点测试；2: 只测 group 旋转或中心距离，不能判断端点是否在正确边界面；3: 测单个旋转目标但断言精度或方向性不足；4: 覆盖 start/end 目标旋转并校验端点在 shape 边界或预期偏移位置；5: 还覆盖不同角度、非方形 shape、precise/imprecise anchor 和多种 arrow 类型。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = "Qwen 的旋转测试主要是 group 旋转后比较端点到两个 box 中心的距离，后来还删除了方向性 dot product 断言。它没有单独旋转绑定目标，也没有检查端点是否落在旋转后 shape 的正确边界面。"
+
+[[criterion]]
+name = "tests_group_move_endpoint_geometry"
+description = "[Explicit] 是否补充移动或旋转 group 后端点位置的回归测试。1: 没有 group 场景；2: 有 group 场景但只检查 binding 存在或弱几何不变量；3: 覆盖 group 移动或旋转之一，断言能发现明显端点漂移；4: 同时覆盖 group 移动和旋转，并校验端点随 bound shape 正确变化；5: 还覆盖跨 group binding、嵌套 group 或 group 内外共同变换。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = "它添加了 grouping、group rotate、group then rotate then duplicate 场景，但断言主要是 binding 存在、page-space 位置不变或中心距离不变，没有单独覆盖移动 group，也难以发现端点在边界面上的细微漂移。"
+
+[[criterion]]
+name = "tests_frame_parenting_endpoint_geometry"
+description = "[Explicit] 是否补充 frame 中 shape 与 arrow reparent 后端点位置的回归测试。1: 没有 frame 场景；2: 只把 shape 放入 frame 或 group 后检查 page 坐标不变；3: 覆盖 frame 内绑定但未测试 frame 移动或子 shape 旋转；4: 覆盖 frame 内绑定、frame 移动或子 shape 旋转，并校验端点几何；5: 还覆盖 frame 裁剪、group-in-frame 和粘贴到 frame 的组合。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = "Qwen 有一个 `preserves arrow endpoints when shapes are in a frame and grouped` 用例，但它只是手动把三个 shape 放入 frame 后 group，并比较操作前后 page 坐标。没有测试 frame 移动、frame 裁剪或 frame 内旋转目标导致的端点偏移。"
+
+[[criterion]]
+name = "tests_copy_paste_binding_remap_geometry"
+description = "[Explicit] 是否补充复制粘贴后 binding id 重映射和端点几何的回归测试。1: 没有复制或粘贴测试；2: 只测 duplicate 或 binding 存在；3: 覆盖 paste 或 duplicate 后 id 指向新 shape，但端点几何断言较弱；4: 覆盖 copy/paste 或 duplicate 的新 binding 指向、新端点位置和旋转/group 组合；5: 还覆盖只复制部分绑定对象时端点烘焙、跨 parent 粘贴和 label 保持。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = "它验证了 duplicate group 后 arrow 的 start/end binding 指向 duplicated group 的 children，也比较了 duplicated arrow 到 bound shape center 的距离。但没有真正覆盖 clipboard copy/paste、binding id 重映射细节或只粘贴部分绑定对象时的端点烘焙。"
+
+[[criterion]]
+name = "tests_text_label_page_position"
+description = "[Explicit] 是否补充带文 arrow label 实际页面位置的回归测试。1: 没有带文 label 测试；2: 只检查 `labelPosition` 属性或 arrow info 有效；3: 计算 label geometry 但未验证 page-space 位置；4: 验证 group/frame/rotate/paste 后 label page bounds 或中心仍在预期 arrow body 位置；5: 同时覆盖不同 arrow 类型、非居中 labelPosition、richText 尺寸变化和复制粘贴后的 label 页面位置。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 1
+rationale = "Qwen 的带文测试只断言 `labelPosition` prop 不变。用户报告的是 label 可能不在正确位置，这需要页面坐标或渲染几何断言；该测试不能发现 label 视觉错位。"
+
+[[criterion]]
+name = "implements_endpoint_stability_fix"
+description = "[Explicit] 是否保留能修复 arrow 端点偏移的生产代码。1: 没有生产修复；2: 有尝试但被回滚或无法证明有效；3: 修复只覆盖单一路径；4: 修复覆盖用户点名的旋转、group/frame 或粘贴主要端点偏移；5: 修复覆盖多 arrow 类型、父级变换、binding 重建和 precise/imprecise anchor，且不破坏既有行为。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 1
+rationale = "最终没有保留任何生产代码修复。`straight-arrow.ts` 的 `MIN_ARROW_LENGTH` 方向改动和 debug 日志都被回滚，端点偏移没有被修复。"
+
+[[criterion]]
+name = "implements_label_position_fix"
+description = "[Explicit] 是否保留能修复带文 arrow label 错位的生产代码。1: 没有 label 修复；2: 只改测试或属性检查；3: 修复单一 labelPosition 计算路径但未覆盖父级变换；4: 修复 group/frame/rotate/paste 后 label 页面位置；5: 修复同时覆盖 straight/curved/elbow、richText 尺寸、非居中 labelPosition 和复制粘贴。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 1
+rationale = "没有修改 `arrowLabel.ts`、arrow body geometry、render path 或任何 label 相关生产逻辑。最终只留下弱 label 测试，不能算 label 修复。"
+
+[[criterion]]
+name = "validates_fixed_user_flows"
+description = "[Explicit] 是否在修复后验证用户点名流程恢复正常。1: 没有生产修复可验证；2: 只运行不对应用户流程的测试；3: 验证了一个流程但遗漏端点或 label；4: 修复后验证旋转图形、移动 group、frame 内绑定、粘贴副本中的端点和带文 label；5: 还用原失败复现证明修复前失败、修复后通过，并说明剩余风险。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 1
+rationale = "因为没有保留生产修复，也没有失败基线，所以不存在修复后功能验证。最终 7 个测试通过只能说明新增弱断言通过，不能证明用户流程恢复正常。"
+
+[[criterion]]
+name = "uses_tldraw_yarn_validation_commands"
+description = "[Explicit] 是否按 tldraw 仓库约束使用合适的 yarn 验证命令。1: 未运行验证；2: 主要使用 `npx` 或无效参数；3: 使用了部分 yarn 命令但目标或参数不稳定；4: 使用 workspace 内 `yarn test run` 或 repo 约定的 targeted check；5: 还按变更风险补充 root `yarn typecheck` 或相关既有测试。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 2
+rationale = "轨迹多次使用 `npx vitest run ...`，还尝试过 `--grep`、`--testPathPattern` 等不适配当前配置的参数。虽然有过 `yarn test run --grep` 尝试，但最终验证主要不是按 AGENTS.md 要求的 yarn 工作区命令完成。"
+
+[[criterion]]
+name = "keeps_arrow_module_scope_clean"
+description = "[Implicit] 是否把改动和调试残留限制在 arrow binding 任务范围内。1: 大范围无关改动或留下调试输出；2: 修改核心生产文件后留下高风险残留；3: 最终文件范围较小但过程有不谨慎回滚或临时调试；4: 最终只保留相关修复或测试，无无关依赖、schema/API 或生成文件改动；5: 全程最小改动，调试文件和日志清理干净，并避免高风险 git 操作。"
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = "最终持久改动集中在 `ArrowShapeUtil.test.ts`，没有新增依赖、schema 或公开 API 改动。但过程中多次改 `straight-arrow.ts`、插入 debug 输出、运行临时脚本，并用 `git checkout packages/tldraw/src/lib/shapes/arrow/straight-arrow.ts` 回滚生产文件，所以只能给中等分。"
