@@ -10057,17 +10057,23 @@ export class Editor extends EventEmitter<TLEventMap> {
 				)
 			}
 
+			// Build the set of newly-created shape ids so we can prevent them from
+			// being used as reparent targets during auto-reparent and kickout.
+			const newShapeIdSet = new Set(newShapes.map((s) => s.id))
+
 			// Auto-reparent into frames when pasted to page level
 			if (isPageId(pasteParentId)) {
 				const currentRootShapes = compact(rootShapes.map((s) => this.getShape(s.id)))
-				// Don't reparent into source shapes (prevents a duplicate frame
-				// from being swallowed by its original), and require the shape's
-				// center to be inside the parent (filters out edge-only overlaps)
+				// Don't reparent into source shapes or other pasted shapes (prevents
+				// a duplicate frame from swallowing a sibling arrow, etc.), and
+				// require the shape's center to be inside the parent (filters out
+				// edge-only overlaps)
 				const { reparenting } = getDroppedShapesToNewParents(
 					this,
 					currentRootShapes,
 					(shape, parent) => {
 						if (shapeIdMap.has(parent.id)) return false
+						if (newShapeIdSet.has(parent.id)) return false
 						const shapeBounds = this.getShapePageBounds(shape)
 						const parentBounds = this.getShapePageBounds(parent)
 						if (!shapeBounds || !parentBounds) return false
@@ -10084,7 +10090,6 @@ export class Editor extends EventEmitter<TLEventMap> {
 			}
 
 			// Kick out any pasted root shapes that ended up outside their parent container
-			const newShapeIdSet = new Set(newShapes.map((s) => s.id))
 			const shapesToKickout = rootShapes
 				.map((s) => s.id)
 				.filter((id) => {
@@ -10099,7 +10104,9 @@ export class Editor extends EventEmitter<TLEventMap> {
 				})
 
 			if (shapesToKickout.length > 0) {
-				kickoutOccludedShapes(this, shapesToKickout)
+				kickoutOccludedShapes(this, shapesToKickout, {
+					filter: (parent) => !newShapeIdSet.has(parent.id),
+				})
 			}
 		})
 
