@@ -384,7 +384,7 @@ interface CropChange {
 }
 
 // Base function for calculating crop changes
-function calculateCropChange(
+function _calculateCropChange(
 	imageShape: TLImageShape,
 	newCropWidth: number,
 	newCropHeight: number,
@@ -458,21 +458,26 @@ export function getCroppedImageDataWhenZooming(
 		newWidth = newHeight * aspectRatio
 	}
 
-	// Calculate result with base function
-	const result = calculateCropChange(imageShape, newWidth, newHeight, true, oldCrop.isCircle)
+	// Compute the new crop rectangle centered on the current crop center.
+	// Shape dimensions (w, h) and position (x, y) stay constant — the zoom
+	// effect comes entirely from the crop shrinking while the fixed-size
+	// shape viewport displays a smaller portion of the image at larger scale.
+	const cropCenter = getCropCenter(oldCrop)
+	const newCrop = createCropAroundCenter(
+		cropCenter.x,
+		cropCenter.y,
+		newWidth,
+		newHeight,
+		oldCrop.isCircle
+	)
 
-	// Apply zoom factor to display dimensions
-	const scaleFactor = Math.min(MAX_ZOOM, oldWidth / newWidth)
-	result.w *= scaleFactor
-	result.h *= scaleFactor
-
-	// Recenter
-	const imageCenterX = imageShape.x + imageShape.props.w / 2
-	const imageCenterY = imageShape.y + imageShape.props.h / 2
-	result.x = imageCenterX - result.w / 2
-	result.y = imageCenterY - result.h / 2
-
-	return result
+	return {
+		crop: newCrop,
+		w: imageShape.props.w,
+		h: imageShape.props.h,
+		x: imageShape.x,
+		y: imageShape.y,
+	}
 }
 
 /**
@@ -487,7 +492,6 @@ export function getCroppedImageDataForReplacedImage(
 	const currentCrop = imageShape.props.crop || defaultCrop
 	const origDisplayW = imageShape.props.w
 	const origDisplayH = imageShape.props.h
-	const newImageAspectRatio = newImageWidth / newImageHeight
 
 	let crop = defaultCrop
 	let newDisplayW = origDisplayW
@@ -498,50 +502,19 @@ export function getCroppedImageDataForReplacedImage(
 		newDisplayW = origDisplayW
 		newDisplayH = (origDisplayW * newImageHeight) / newImageWidth
 	} else {
-		const { w: uncroppedW, h: uncroppedH } = getUncroppedSize(
+		// Preserve the normalised crop so the user sees the same relative
+		// portion of the replacement image.  The display dimensions adapt
+		// to the new image size at the current visual scale.
+		const { w: uncroppedW } = getUncroppedSize(
 			imageShape.props,
-			imageShape.props.crop || getDefaultCrop() // Use the ACTUAL current crop to correctly infer uncropped size
+			imageShape.props.crop || getDefaultCrop()
 		)
 		const { width: cropW, height: cropH } = getCropDimensions(currentCrop)
-		const targetRatio = cropW / cropH
-		const oldImageAspectRatio = uncroppedW / uncroppedH
-		let newRelativeWidth: number
-		let newRelativeHeight: number
+		const currentScale = origDisplayW / (cropW * uncroppedW)
 
-		const currentCropCenter = getCropCenter(currentCrop)
-
-		// Adjust the new crop dimensions to match the current crop zoom
-		newRelativeWidth = cropW
-		const ratioConversion = newImageAspectRatio / oldImageAspectRatio / targetRatio
-		newRelativeHeight = newRelativeWidth * ratioConversion
-
-		// Check that our new crop dimensions are within the MAX_ZOOM bounds
-		const maxRatioConversion = MAX_ZOOM / (MAX_ZOOM - 1)
-		if (ratioConversion > maxRatioConversion) {
-			const minDimension = 1 / MAX_ZOOM
-			if (1 / newRelativeHeight < 1 / newRelativeWidth) {
-				const scale = newRelativeHeight / minDimension
-				newRelativeHeight = newRelativeHeight / scale
-				newRelativeWidth = newRelativeWidth / scale
-			} else {
-				const scale = newRelativeWidth / minDimension
-				newRelativeWidth = newRelativeWidth / scale
-				newRelativeHeight = newRelativeHeight / scale
-			}
-		}
-
-		// Ensure dimensions are within [0, 1] bounds after adjustment
-		newRelativeWidth = Math.max(0, Math.min(1, newRelativeWidth))
-		newRelativeHeight = Math.max(0, Math.min(1, newRelativeHeight))
-
-		// Create the new crop object, centered around the CURRENT crop's center
-		crop = createCropAroundCenter(
-			currentCropCenter.x,
-			currentCropCenter.y,
-			newRelativeWidth,
-			newRelativeHeight,
-			currentCrop.isCircle
-		)
+		newDisplayW = cropW * newImageWidth * currentScale
+		newDisplayH = cropH * newImageHeight * currentScale
+		crop = { ...currentCrop }
 	}
 
 	// Position so visual center stays put

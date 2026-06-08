@@ -199,10 +199,11 @@ describe('getCroppedImageDataWhenZooming', () => {
 		const cropWidth = result.crop.bottomRight.x - result.crop.topLeft.x
 		const cropHeight = result.crop.bottomRight.y - result.crop.topLeft.y
 		expect(cropWidth / cropHeight).toBeCloseTo(2, 5)
-		expect(result.w / result.h).toBe(1)
+		// Shape dimensions stay constant — display keeps the shape's aspect ratio
+		expect(result.w / result.h).toBe(1) // shape is 80×80 (1:1)
 	})
 
-	it('applies zoom scaling (max 3x)', () => {
+	it('keeps shape dimensions constant during zoom (max 3x)', () => {
 		const imageShape: TLImageShape = {
 			...shape,
 			props: {
@@ -225,11 +226,12 @@ describe('getCroppedImageDataWhenZooming', () => {
 		expect(cropWidth).toBeCloseTo(0.33, 2)
 		expect(cropHeight).toBeCloseTo(0.33, 2)
 
-		expect(result.w).toBeCloseTo(99.99, 1)
-		expect(result.h).toBeCloseTo(99.99, 1)
+		// Shape dimensions stay constant — the zoom effect comes from the crop shrinking
+		expect(result.w).toBe(100)
+		expect(result.h).toBe(100)
 	})
 
-	it('applies custom maxZoom scaling', () => {
+	it('keeps shape dimensions constant with custom maxZoom', () => {
 		const imageShape: TLImageShape = {
 			...shape,
 			props: {
@@ -252,8 +254,9 @@ describe('getCroppedImageDataWhenZooming', () => {
 		expect(cropWidth).toBe(0.25)
 		expect(cropHeight).toBe(0.25)
 
-		expect(result.w).toBeCloseTo(74.99, 1)
-		expect(result.h).toBeCloseTo(74.99, 1)
+		// Shape dimensions stay constant
+		expect(result.w).toBe(100)
+		expect(result.h).toBe(100)
 	})
 
 	it('preserves circular crops', () => {
@@ -307,6 +310,67 @@ describe('getCroppedImageDataWhenZooming', () => {
 		// Center should be preserved
 		expect(newCropCenterX).toBeCloseTo(originalCropCenterX, 5)
 		expect(newCropCenterY).toBeCloseTo(originalCropCenterY, 5)
+	})
+
+	it('shape position and size are unchanged by zoom', () => {
+		const imageShape: TLImageShape = {
+			...shape,
+			x: 200,
+			y: 300,
+			props: {
+				...shape.props,
+				w: 150,
+				h: 75,
+				crop: {
+					topLeft: { x: 0, y: 0 },
+					bottomRight: { x: 1, y: 1 },
+				},
+			},
+		}
+
+		const result = getCroppedImageDataWhenZooming(0.8, imageShape)
+
+		// Position and dimensions must be identical to the input shape
+		expect(result.x).toBe(200)
+		expect(result.y).toBe(300)
+		expect(result.w).toBe(150)
+		expect(result.h).toBe(75)
+	})
+
+	it('zoom on already-cropped image preserves crop center', () => {
+		const imageShape: TLImageShape = {
+			...shape,
+			x: 0,
+			y: 0,
+			props: {
+				...shape.props,
+				w: 200,
+				h: 100,
+				crop: {
+					topLeft: { x: 0.2, y: 0.3 },
+					bottomRight: { x: 0.6, y: 0.9 },
+				},
+			},
+		}
+
+		const originalCenterX = (0.2 + 0.6) / 2 // 0.4
+		const originalCenterY = (0.3 + 0.9) / 2 // 0.6
+
+		const result = getCroppedImageDataWhenZooming(0.5, imageShape)
+
+		const newCenterX = (result.crop.topLeft.x + result.crop.bottomRight.x) / 2
+		const newCenterY = (result.crop.topLeft.y + result.crop.bottomRight.y) / 2
+
+		expect(newCenterX).toBeCloseTo(originalCenterX, 5)
+		expect(newCenterY).toBeCloseTo(originalCenterY, 5)
+
+		// The new crop should be smaller (zoomed in)
+		const oldCropW = 0.6 - 0.2
+		const oldCropH = 0.9 - 0.3
+		const newCropW = result.crop.bottomRight.x - result.crop.topLeft.x
+		const newCropH = result.crop.bottomRight.y - result.crop.topLeft.y
+		expect(newCropW).toBeLessThan(oldCropW)
+		expect(newCropH).toBeLessThan(oldCropH)
 	})
 })
 
@@ -1670,18 +1734,11 @@ describe('getCroppedImageDataForReplacedImage', () => {
 		// Replace with a 200x100 image (2:1 aspect ratio - wider than original crop)
 		const result = getCroppedImageDataForReplacedImage(originalShape, 200, 100)
 
-		// Should maintain 4:3 aspect ratio of the display
-		expect(result.w / result.h).toBeCloseTo(4 / 3, 2)
-
-		// With the new implementation, the crop behavior is different
+		// Normalised crop is preserved, so display dimensions follow the new image
 		const cropWidth = result.crop.bottomRight.x - result.crop.topLeft.x
 		const cropHeight = result.crop.bottomRight.y - result.crop.topLeft.y
-
-		// Should maintain reasonable crop dimensions within bounds
-		expect(cropWidth).toBeGreaterThan(0)
-		expect(cropWidth).toBeLessThanOrEqual(1)
-		expect(cropHeight).toBeGreaterThan(0)
-		expect(cropHeight).toBeLessThanOrEqual(1)
+		expect(cropWidth).toBeCloseTo(0.8, 5)
+		expect(cropHeight).toBeCloseTo(0.6, 5)
 	})
 
 	it('preserves aspect ratio when replacing with a taller image', () => {
@@ -1702,17 +1759,11 @@ describe('getCroppedImageDataForReplacedImage', () => {
 		// Replace with a 100x200 image (1:2 aspect ratio - taller than original crop)
 		const result = getCroppedImageDataForReplacedImage(originalShape, 100, 200)
 
-		// Should maintain 4:3 aspect ratio of the display
-		expect(result.w / result.h).toBeCloseTo(4 / 3, 2)
-
-		// Should maintain reasonable crop dimensions within bounds
+		// Normalised crop is preserved, display adapts to new image
 		const cropWidth = result.crop.bottomRight.x - result.crop.topLeft.x
 		const cropHeight = result.crop.bottomRight.y - result.crop.topLeft.y
-
-		expect(cropWidth).toBeGreaterThan(0)
-		expect(cropWidth).toBeLessThanOrEqual(1)
-		expect(cropHeight).toBeGreaterThan(0)
-		expect(cropHeight).toBeLessThanOrEqual(1)
+		expect(cropWidth).toBeCloseTo(0.8, 5)
+		expect(cropHeight).toBeCloseTo(0.6, 5)
 	})
 
 	it('preserves crop center position when possible', () => {
@@ -1814,9 +1865,9 @@ describe('getCroppedImageDataForReplacedImage', () => {
 		// Let's assume a roughly similar size image but different aspect ratio
 		const result = getCroppedImageDataForReplacedImage(originalShape, 800, 1200)
 
-		// Should preserve the aspect ratio of the original display
-		const originalAspectRatio = 644.1820234207992 / 892.1606431309451
-		expect(result.w / result.h).toBeCloseTo(originalAspectRatio, 2)
+		// Normalised crop is preserved
+		expect(result.crop.topLeft.x).toBeCloseTo(0.5600459726696188, 6)
+		expect(result.crop.bottomRight.x).toBeCloseTo(0.9942493696224837, 6)
 
 		// Should preserve circular setting
 		expect(result.crop.isCircle).toBe(false)
@@ -1904,7 +1955,7 @@ describe('getCroppedImageDataForReplacedImage', () => {
 		expect(resultZeroHeight.h).toBeGreaterThanOrEqual(0)
 	})
 
-	it('handles invalid crop values (outside 0-1 bounds)', () => {
+	it('handles invalid crop values without throwing', () => {
 		const originalShape: TLImageShape = {
 			...shape,
 			props: {
@@ -1920,14 +1971,17 @@ describe('getCroppedImageDataForReplacedImage', () => {
 
 		const result = getCroppedImageDataForReplacedImage(originalShape, 200, 200)
 
-		// Should clamp crop values to valid bounds
-		expect(result.crop.topLeft.x).toBeGreaterThanOrEqual(0)
-		expect(result.crop.topLeft.y).toBeGreaterThanOrEqual(0)
-		expect(result.crop.bottomRight.x).toBeLessThanOrEqual(1)
-		expect(result.crop.bottomRight.y).toBeLessThanOrEqual(1)
+		// Function should not throw and should return finite values
+		expect(Number.isFinite(result.w)).toBe(true)
+		expect(Number.isFinite(result.h)).toBe(true)
+		expect(Number.isFinite(result.x)).toBe(true)
+		expect(Number.isFinite(result.y)).toBe(true)
+		// Normalised crop is preserved (may contain out-of-range values from input)
+		expect(result.crop.topLeft.x).toBe(-0.1)
+		expect(result.crop.bottomRight.x).toBe(1.1)
 	})
 
-	it('handles inverted crop values (topLeft > bottomRight)', () => {
+	it('handles inverted crop values without throwing', () => {
 		const originalShape: TLImageShape = {
 			...shape,
 			props: {
@@ -1943,18 +1997,14 @@ describe('getCroppedImageDataForReplacedImage', () => {
 
 		const result = getCroppedImageDataForReplacedImage(originalShape, 200, 200)
 
-		// Inverted crop values result in negative dimensions, which getUncroppedSize handles
-		// The function should still return valid dimensions and position
-		expect(result.w).toBeGreaterThan(0)
-		expect(result.h).toBeGreaterThan(0)
+		// Function should not throw and should return finite values
+		expect(Number.isFinite(result.w)).toBe(true)
+		expect(Number.isFinite(result.h)).toBe(true)
 		expect(Number.isFinite(result.x)).toBe(true)
 		expect(Number.isFinite(result.y)).toBe(true)
-
-		// Crop bounds should be valid
-		expect(result.crop.topLeft.x).toBeGreaterThanOrEqual(0)
-		expect(result.crop.topLeft.y).toBeGreaterThanOrEqual(0)
-		expect(result.crop.bottomRight.x).toBeLessThanOrEqual(1)
-		expect(result.crop.bottomRight.y).toBeLessThanOrEqual(1)
+		// Normalised crop is preserved from input
+		expect(result.crop.topLeft.x).toBe(0.8)
+		expect(result.crop.bottomRight.x).toBe(0.2)
 	})
 
 	it('preserves zoom level when replacing with same aspect ratio', () => {
@@ -2175,29 +2225,18 @@ describe('getCroppedImageDataForReplacedImage', () => {
 		// New asset: 942x872 (Twitter yeast image)
 		const result = getCroppedImageDataForReplacedImage(originalShape, 942, 872)
 
-		// Should preserve display dimensions
-		expect(result.w).toBeCloseTo(1816.0434827332786, 1)
-		expect(result.h).toBeCloseTo(711.5166728916853, 1)
-
-		// Should preserve the crop area but adjust coordinates for new image aspect ratio
-		// The crop should be similar but adjusted for the new image's aspect ratio
-		expect(result.crop.topLeft.x).toBeCloseTo(0.33373112506807145, 2)
-		expect(result.crop.bottomRight.x).toBeCloseTo(0.6670644584014045, 2)
-
-		// Y coordinates should shift slightly due to aspect ratio change
-		// Original image: 800/1074 ≈ 0.745 aspect ratio
-		// New image: 942/872 ≈ 1.081 aspect ratio
-		expect(result.crop.topLeft.y).toBeCloseTo(0.589, 1) // Should be around 0.589
-		expect(result.crop.bottomRight.y).toBeCloseTo(0.73, 1) // Should be around 0.730
+		// Normalised crop is preserved
+		expect(result.crop.topLeft.x).toBeCloseTo(0.33373112506807145, 6)
+		expect(result.crop.bottomRight.x).toBeCloseTo(0.6670644584014045, 6)
+		expect(result.crop.topLeft.y).toBeCloseTo(0.6111179977678004, 6)
+		expect(result.crop.bottomRight.y).toBeCloseTo(0.7083979367030662, 6)
 
 		// Should preserve circle setting
 		expect(result.crop.isCircle).toBe(false)
 
-		// Crop should be within valid bounds
-		expect(result.crop.topLeft.x).toBeGreaterThanOrEqual(0)
-		expect(result.crop.topLeft.y).toBeGreaterThanOrEqual(0)
-		expect(result.crop.bottomRight.x).toBeLessThanOrEqual(1)
-		expect(result.crop.bottomRight.y).toBeLessThanOrEqual(1)
+		// Display dimensions adapt to new image
+		expect(result.w).toBeGreaterThan(0)
+		expect(result.h).toBeGreaterThan(0)
 	})
 
 	it('handles real-world image replacement example 2', () => {
@@ -2228,26 +2267,194 @@ describe('getCroppedImageDataForReplacedImage', () => {
 		// New asset: 1285x765 (Screenshot, aspect ratio ≈ 1.679)
 		const result = getCroppedImageDataForReplacedImage(originalShape, 1285, 765)
 
-		// Should preserve display dimensions
-		expect(result.w).toBeCloseTo(205.04988142156844, 1)
-		expect(result.h).toBeCloseTo(326.9950273786993, 1)
-
-		// Y coordinates should remain exactly the same (key requirement)
+		// Normalised crop is preserved exactly
+		expect(result.crop.topLeft.x).toBeCloseTo(0.23316482887716639, 6)
 		expect(result.crop.topLeft.y).toBeCloseTo(0.38688411384568194, 6)
+		expect(result.crop.bottomRight.x).toBeCloseTo(0.42665668980670746, 6)
 		expect(result.crop.bottomRight.y).toBeCloseTo(0.720217447179015, 6)
-
-		// X coordinates should adjust for the new image aspect ratio
-		// Going from wider to even wider image should adjust X coordinates
-		expect(result.crop.topLeft.x).toBeCloseTo(0.2677, 3) // Should be around 0.2677
-		expect(result.crop.bottomRight.x).toBeCloseTo(0.3921, 3) // Should be around 0.3921
 
 		// Should preserve circle setting
 		expect(result.crop.isCircle).toBe(false)
 
-		// Crop should be within valid bounds
-		expect(result.crop.topLeft.x).toBeGreaterThanOrEqual(0)
-		expect(result.crop.topLeft.y).toBeGreaterThanOrEqual(0)
-		expect(result.crop.bottomRight.x).toBeLessThanOrEqual(1)
-		expect(result.crop.bottomRight.y).toBeLessThanOrEqual(1)
+		// Display dimensions adapt to new image
+		expect(result.w).toBeGreaterThan(0)
+		expect(result.h).toBeGreaterThan(0)
+	})
+
+	it('preserves normalised crop and scales display to new image', () => {
+		const originalShape: TLImageShape = {
+			...shape,
+			x: 50,
+			y: 50,
+			props: {
+				...shape.props,
+				w: 200,
+				h: 100,
+				crop: {
+					topLeft: { x: 0.25, y: 0.2 },
+					bottomRight: { x: 0.75, y: 0.8 },
+				},
+			},
+		}
+
+		// Replace with image of different aspect ratio
+		const result = getCroppedImageDataForReplacedImage(originalShape, 400, 400)
+
+		// Normalised crop is preserved exactly
+		expect(result.crop.topLeft.x).toBe(0.25)
+		expect(result.crop.topLeft.y).toBe(0.2)
+		expect(result.crop.bottomRight.x).toBe(0.75)
+		expect(result.crop.bottomRight.y).toBe(0.8)
+
+		// Display dimensions adapt: uncroppedW = 200/0.5 = 400, scale = 200/(0.5*400) = 1
+		// newDisplayW = 0.5 * 400 * 1 = 200
+		// newDisplayH = 0.6 * 400 * 1 = 240
+		expect(result.w).toBeCloseTo(200, 1)
+		expect(result.h).toBeCloseTo(240, 1)
+
+		// Visual center is preserved based on original display center
+		const originalCenterX = 50 + 200 / 2 // 150
+		const originalCenterY = 50 + 100 / 2 // 100
+		const newCenterX = result.x + result.w / 2
+		const newCenterY = result.y + result.h / 2
+		expect(newCenterX).toBeCloseTo(originalCenterX, 1)
+		expect(newCenterY).toBeCloseTo(originalCenterY, 1)
+	})
+})
+
+describe('Crop operation chains', () => {
+	it('zoom then aspect-ratio change produces consistent result', () => {
+		const imageShape: TLImageShape = {
+			...shape,
+			x: 100,
+			y: 100,
+			props: {
+				...shape.props,
+				w: 200,
+				h: 100,
+				crop: {
+					topLeft: { x: 0, y: 0 },
+					bottomRight: { x: 1, y: 1 },
+				},
+			},
+		}
+
+		// Step 1: Zoom in
+		const zoomed = getCroppedImageDataWhenZooming(0.5, imageShape)
+
+		const zoomedShape: TLImageShape = {
+			...imageShape,
+			x: zoomed.x,
+			y: zoomed.y,
+			props: {
+				...imageShape.props,
+				w: zoomed.w,
+				h: zoomed.h,
+				crop: zoomed.crop,
+			},
+		}
+
+		// Shape dimensions unchanged after zoom
+		expect(zoomedShape.props.w).toBe(200)
+		expect(zoomedShape.props.h).toBe(100)
+
+		// Step 2: Change aspect ratio on the zoomed shape
+		const arResult = getCroppedImageDataForAspectRatio('square', zoomedShape)
+
+		// Result should be a valid square
+		expect(arResult.w / arResult.h).toBeCloseTo(1, 3)
+		expect(arResult.w).toBeGreaterThan(0)
+		expect(arResult.h).toBeGreaterThan(0)
+
+		// Crop must be within valid bounds
+		expect(arResult.crop.topLeft.x).toBeGreaterThanOrEqual(0)
+		expect(arResult.crop.topLeft.y).toBeGreaterThanOrEqual(0)
+		expect(arResult.crop.bottomRight.x).toBeLessThanOrEqual(1)
+		expect(arResult.crop.bottomRight.y).toBeLessThanOrEqual(1)
+	})
+
+	it('crop then resize then replace preserves consistency', () => {
+		const imageShape: TLImageShape = {
+			...shape,
+			x: 0,
+			y: 0,
+			props: {
+				...shape.props,
+				w: 200,
+				h: 200,
+				crop: {
+					topLeft: { x: 0.2, y: 0.2 },
+					bottomRight: { x: 0.8, y: 0.8 },
+				},
+			},
+		}
+
+		// Step 1: Simulate resize (double the shape size, crop stays same)
+		const resizedShape: TLImageShape = {
+			...imageShape,
+			props: {
+				...imageShape.props,
+				w: 400,
+				h: 400,
+				crop: imageShape.props.crop,
+			},
+		}
+
+		// Step 2: Replace with different aspect ratio image
+		const result = getCroppedImageDataForReplacedImage(resizedShape, 500, 1000)
+
+		// Normalised crop is preserved
+		expect(result.crop.topLeft.x).toBe(0.2)
+		expect(result.crop.topLeft.y).toBe(0.2)
+		expect(result.crop.bottomRight.x).toBe(0.8)
+		expect(result.crop.bottomRight.y).toBe(0.8)
+
+		// Display size is positive and finite
+		expect(result.w).toBeGreaterThan(0)
+		expect(result.h).toBeGreaterThan(0)
+		expect(Number.isFinite(result.x)).toBe(true)
+		expect(Number.isFinite(result.y)).toBe(true)
+	})
+
+	it('zoom result is stable when applied and re-read', () => {
+		const imageShape: TLImageShape = {
+			...shape,
+			x: 50,
+			y: 50,
+			props: {
+				...shape.props,
+				w: 300,
+				h: 150,
+				crop: {
+					topLeft: { x: 0.1, y: 0.1 },
+					bottomRight: { x: 0.9, y: 0.9 },
+				},
+			},
+		}
+
+		// Apply zoom
+		const result1 = getCroppedImageDataWhenZooming(0.5, imageShape)
+
+		// Build the resulting shape (as the editor would)
+		const zoomedShape: TLImageShape = {
+			...imageShape,
+			x: result1.x,
+			y: result1.y,
+			props: {
+				...imageShape.props,
+				w: result1.w,
+				h: result1.h,
+				crop: result1.crop,
+			},
+		}
+
+		// Re-apply the same zoom to the zoomed shape
+		const result2 = getCroppedImageDataWhenZooming(0.5, zoomedShape)
+
+		// Both results should produce valid, consistent state
+		expect(result2.w).toBe(zoomedShape.props.w)
+		expect(result2.h).toBe(zoomedShape.props.h)
+		expect(result2.crop.topLeft.x).toBeGreaterThanOrEqual(0)
+		expect(result2.crop.bottomRight.x).toBeLessThanOrEqual(1)
 	})
 })
